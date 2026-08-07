@@ -4,6 +4,19 @@ import {
   type NormalizedLandmark,
 } from '@mediapipe/tasks-vision'
 import { useEffect, useRef, useState } from 'react'
+import {
+  connectAzureRealtime,
+  type AzureRealtimeClient,
+  type CoachToolCall,
+  type RealtimeTraceEntry,
+} from './azureRealtime'
+import {
+  poseIntroduction,
+  rankDeviations,
+  toCoachDeviation,
+  type CanonicalPoseEventType,
+  type CoachContext,
+} from './coaching'
 
 const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.0.1/wasm'
 const MODEL_URL =
@@ -17,9 +30,15 @@ const POSE_STABILITY_MS = 900
 const DEVIATION_PERSISTENCE_MS = 850
 const DEVIATION_CHANGE_MS = 650
 const FEATURE_CONFIDENCE_MIN = 0.58
+const SPEECH_COOLDOWN_MS = 6_000
+const TARGET_ACQUISITION_GRACE_MS = 6_000
+const AZURE_RESOURCE = import.meta.env.VITE_AZURE_OPENAI_RESOURCE ?? 'outiss-resource'
+const AZURE_DEPLOYMENT = import.meta.env.VITE_AZURE_OPENAI_DEPLOYMENT ?? 'yoga-coach-realtime'
+const AZURE_API_KEY = import.meta.env.VITE_AZURE_OPENAI_API_KEY ?? ''
 
 type SessionState =
   | 'idle'
+  | 'session_setup'
   | 'waiting_for_practitioner'
   | 'active'
   | 'practitioner_missing'
@@ -82,6 +101,7 @@ type Deviation = {
   key: string
   pose: PoseName
   anatomicalArea: string
+  featureKey: FeatureKey
   feature: string
   metric: string
   currentValue: number
@@ -114,6 +134,8 @@ type RoutineRuntime = {
   stepIndex: number
   round: number
   holdMs: number
+  extraHoldMs: number
+  extensionCount: number
   lastTickAt: number
 }
 
@@ -209,6 +231,11 @@ const ROUTINE_STEPS: { pose: Exclude<PoseName, 'unknown'>; holdMs: number }[] = 
   { pose: 'warrior_ii_right', holdMs: 25_000 },
   { pose: 'mountain', holdMs: 10_000 },
 ]
+
+function routineTargetHoldMs(routine: Pick<RoutineRuntime, 'round' | 'stepIndex' | 'extraHoldMs'>) {
+  const setupMountainMs = routine.round === 1 && routine.stepIndex === 0 ? 3_000 : ROUTINE_STEPS[routine.stepIndex].holdMs
+  return setupMountainMs + routine.extraHoldMs
+}
 
 const FEATURE_LABELS: { key: FeatureKey; label: string }[] = [
   { key: 'leftKneeAngle', label: 'Left knee' },
@@ -508,6 +535,7 @@ function deviationCandidates(
         key: `${pose}:${rule.key}`,
         pose,
         anatomicalArea: rule.body,
+        featureKey: rule.key,
         feature: rule.label,
         metric: measurement.unit === '°' ? 'degrees' : 'shoulder widths',
         currentValue: measurement.value,
@@ -540,8 +568,10 @@ function formatRange(range: Range, metric: string) {
 function App() {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const coachAudioRef = useRef<HTMLAudioElement>(null)
   const landmarkerRef = useRef<PoseLandmarker | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  const realtimeClientRef = useRef<AzureRealtimeClient | null>(null)
   const animationRef = useRef(0)
   const sessionStateRef = useRef<SessionState>('idle')
   const sessionStartedAtRef = useRef(0)
@@ -556,12 +586,20 @@ function App() {
   const candidatePoseSinceRef = useRef(0)
   const stablePoseRef = useRef<PoseName>('unknown')
   const stablePoseConfidenceRef = useRef(0)
+  const trackingQualityRef = useRef(0)
+  const coachSequenceRef = useRef(0)
+  const lastCoachSpeechAtRef = useRef(0)
+  const lastCoachUpdateAtRef = useRef(0)
+  const lastCoachMilestoneRef = useRef(0)
+  const targetChangedAtRef = useRef(0)
   const deviationTrackersRef = useRef(new Map<string, DeviationTracker>())
   const routineRef = useRef<RoutineRuntime>({
     phase: 'idle',
     stepIndex: 0,
     round: 1,
     holdMs: 0,
+    extraHoldMs: 0,
+    extensionCount: 0,
     lastTickAt: 0,
   })
   const lastDisplayUpdateRef = useRef(0)
@@ -575,7 +613,10 @@ function App() {
   const [observedPose, setObservedPose] = useState({ pose: 'unknown' as PoseName, confidence: 0 })
   const [stablePose, setStablePose] = useState({ pose: 'unknown' as PoseName, confidence: 0 })
   const [activeDeviations, setActiveDeviations] = useState<Deviation[]>([])
-  const [routine, setRoutine] = useState<RoutineSnapshot>({ phase: 'idle', stepIndex: 0, round: 1, holdMs: 0 })
+  const [routine, setRoutine] = useState<RoutineSnapshot>({ phase: 'idle', stepIndex: 0, round: 1, holdMs: 0, extraHoldMs: 0, extensionCount: 0 })
+  const [voiceStatus, setVoiceStatus] = useState('off')
+  const [coachTranscript, setCoachTranscript] = useState('')
+  const [realtimeTrace, setRealtimeTrace] = useState<RealtimeTraceEntry[]>([])
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -611,12 +652,13 @@ function App() {
       disposed = true
       cancelAnimationFrame(animationRef.current)
       streamRef.current?.getTracks().forEach((track) => track.stop())
+      realtimeClientRef.current?.close()
       landmarkerRef.current?.close()
     }
   }, [])
 
   useEffect(() => {
-    function emit(type: string, detail: string, now: number) {
+    function emit(type: string, detail: string, now: number, deviation?: Deviation) {
       const event: PoseEvent = {
         id: ++eventIdRef.current,
         type,
@@ -624,6 +666,93 @@ function App() {
         atMs: Math.max(0, now - sessionStartedAtRef.current),
       }
       setEvents((current) => [event, ...current].slice(0, 16))
+      publishCoachEvent(type, detail, now, deviation)
+    }
+
+    function publishCoachEvent(type: string, detail: string, now: number, eventDeviation?: Deviation) {
+      const canonicalTypes: Record<string, CanonicalPoseEventType | undefined> = {
+        practitioner_missing: 'tracking_lost',
+        practitioner_returned: 'tracking_restored',
+        pose_entered: 'pose_entered',
+        pose_exited: 'pose_exited',
+        routine_step_completed: 'pose_hold_completed',
+        deviation_started: 'deviation_started',
+        deviation_changed: 'deviation_changed',
+        deviation_resolved: 'deviation_resolved',
+      }
+      const canonicalType = canonicalTypes[type]
+      if (!canonicalType) return
+      publishCoachContext('pose_event', now, {
+        type: canonicalType,
+        at_ms: Math.max(0, now - sessionStartedAtRef.current),
+        detail,
+        deviation: eventDeviation ? toCoachDeviation(eventDeviation) : undefined,
+      })
+    }
+
+    function publishCoachContext(
+      updateReason: CoachContext['update_reason'],
+      now: number,
+      triggerEvent: CoachContext['trigger_event'] = null,
+    ) {
+      const client = realtimeClientRef.current
+      if (!client) return
+      const current = routineRef.current
+      const target = ROUTINE_STEPS[current.stepIndex]
+      const deviations = [...deviationTrackersRef.current.values()]
+        .filter((tracker) => tracker.activeAt && !tracker.suppressed)
+        .map((tracker) => toCoachDeviation({
+          ...tracker.deviation,
+          persistenceMs: now - (tracker.activeAt ?? now),
+          trend: tracker.trend,
+        }))
+      const context: CoachContext = {
+        sequence: ++coachSequenceRef.current,
+        update_reason: updateReason,
+        trigger_event: triggerEvent,
+        session: {
+          state: sessionStateRef.current,
+          elapsed_ms: Math.max(0, now - sessionStartedAtRef.current),
+        },
+        routine: {
+          round: current.round,
+          step: current.stepIndex,
+          target_pose: target.pose,
+          pose_introduction: poseIntroduction(target.pose),
+          hold_ms: Math.round(current.holdMs),
+          target_hold_ms: routineTargetHoldMs(current),
+        },
+        tracking: {
+          status: sessionStateRef.current === 'practitioner_missing' ? 'lost' : 'stable',
+          quality: Number(trackingQualityRef.current.toFixed(3)),
+        },
+        observation: {
+          pose: stablePoseRef.current,
+          confidence: Number(stablePoseConfidenceRef.current.toFixed(3)),
+        },
+        deviations: rankDeviations(deviations),
+        positive_evidence: triggerEvent?.type === 'deviation_resolved' || triggerEvent?.type === 'pose_hold_completed' ? [triggerEvent.type] : [],
+        last_cue: { semantic_cue: null, age_ms: null },
+        speech_allowed: updateReason === 'routine_transition' || now - lastCoachSpeechAtRef.current >= SPEECH_COOLDOWN_MS,
+      }
+      lastCoachUpdateAtRef.current = now
+      client.sendCoachContext(context)
+    }
+
+    function publishAdaptiveCoachContext(now: number) {
+      if (!realtimeClientRef.current || sessionStateRef.current !== 'active' || routineRef.current.phase !== 'running') return
+      const milestone = Math.floor(routineRef.current.holdMs / 5_000)
+      if (milestone > lastCoachMilestoneRef.current) {
+        lastCoachMilestoneRef.current = milestone
+        publishCoachContext('hold_milestone', now)
+        return
+      }
+      const sinceLastUpdate = now - lastCoachUpdateAtRef.current
+      if (smoothedDeltaRef.current >= 0.025 && sinceLastUpdate >= 1_000) {
+        publishCoachContext('meaningful_movement', now)
+      } else if (smoothedDeltaRef.current < 0.025 && sinceLastUpdate >= 5_000) {
+        publishCoachContext('stable_heartbeat', now)
+      }
     }
 
     function transition(next: SessionState) {
@@ -632,8 +761,8 @@ function App() {
     }
 
     function publishRoutine() {
-      const { phase, stepIndex, round, holdMs } = routineRef.current
-      setRoutine({ phase, stepIndex, round, holdMs })
+      const { phase, stepIndex, round, holdMs, extraHoldMs, extensionCount } = routineRef.current
+      setRoutine({ phase, stepIndex, round, holdMs, extraHoldMs, extensionCount })
     }
 
     function drawPose(landmarks: NormalizedLandmark[]) {
@@ -694,6 +823,10 @@ function App() {
         deviationTrackersRef.current.clear()
         return []
       }
+      if (now - targetChangedAtRef.current < TARGET_ACQUISITION_GRACE_MS) {
+        deviationTrackersRef.current.clear()
+        return []
+      }
       const candidates = new Map(
         deviationCandidates(profilePose, nextFeatures, 0).map((candidate) => [candidate.key, candidate]),
       )
@@ -732,7 +865,14 @@ function App() {
           }
           if (!tracker.insideSince) tracker.insideSince = now
           if (now - tracker.insideSince >= DEVIATION_CHANGE_MS) {
-            if (tracker.activeAt) emit('deviation_resolved', `${tracker.deviation.anatomicalArea} ${tracker.deviation.feature} returned to its broad target range.`, now)
+            if (tracker.activeAt) {
+              emit(
+                'deviation_resolved',
+                `${tracker.deviation.anatomicalArea} ${tracker.deviation.feature} returned to its broad target range.`,
+                now,
+                { ...tracker.deviation, persistenceMs: now - tracker.activeAt, trend: 'improving' },
+              )
+            }
             trackers.delete(key)
           }
           continue
@@ -751,6 +891,7 @@ function App() {
             'deviation_started',
             `${candidate.anatomicalArea} ${candidate.feature}: ${candidate.direction} (${candidate.severity}).`,
             now,
+            { ...candidate, persistenceMs: 0, trend: tracker.trend },
           )
         }
         if (tracker.activeAt) {
@@ -768,6 +909,7 @@ function App() {
                 'deviation_changed',
                 `${candidate.anatomicalArea} ${candidate.feature} is now ${candidate.severity}, ${candidate.direction}.`,
                 now,
+                { ...candidate, persistenceMs: now - tracker.activeAt, trend: tracker.trend },
               )
             }
           } else {
@@ -818,12 +960,16 @@ function App() {
         return
       }
       const elapsed = Math.min(250, Math.max(0, now - currentRoutine.lastTickAt))
-      currentRoutine.holdMs = Math.min(target.holdMs, currentRoutine.holdMs + elapsed)
+      currentRoutine.holdMs = Math.min(routineTargetHoldMs(currentRoutine), currentRoutine.holdMs + elapsed)
       currentRoutine.lastTickAt = now
-      if (currentRoutine.holdMs >= target.holdMs) {
+      if (currentRoutine.holdMs >= routineTargetHoldMs(currentRoutine)) {
         emit('routine_step_completed', `${formatPose(target.pose)} recognition hold completed.`, now)
         currentRoutine.stepIndex += 1
         currentRoutine.holdMs = 0
+        currentRoutine.extraHoldMs = 0
+        currentRoutine.extensionCount = 0
+        lastCoachMilestoneRef.current = 0
+        targetChangedAtRef.current = now
         if (currentRoutine.stepIndex >= ROUTINE_STEPS.length) {
           if (currentRoutine.round >= 2) {
             currentRoutine.stepIndex = ROUTINE_STEPS.length - 1
@@ -836,6 +982,7 @@ function App() {
             emit('routine_round_completed', `Starting round ${currentRoutine.round}.`, now)
           }
         }
+        if (currentRoutine.phase === 'running') publishCoachContext('routine_transition', now)
       }
     }
 
@@ -866,6 +1013,8 @@ function App() {
           routineRef.current.phase = 'idle'
           publishRoutine()
           emit('session_ended', 'Practitioner remained out of frame for 30 seconds.', now)
+          realtimeClientRef.current?.close()
+          realtimeClientRef.current = null
         }
         return
       }
@@ -878,6 +1027,7 @@ function App() {
       const profilePose = ROUTINE_STEPS[routineRef.current.stepIndex].pose
       const deviations = updateDeviations(profilePose, nextFeatures, now)
       tickRoutine(now)
+      publishAdaptiveCoachContext(now)
 
       if (now - lastDisplayUpdateRef.current >= 150) {
         lastDisplayUpdateRef.current = now
@@ -900,6 +1050,7 @@ function App() {
         const inferenceMs = performance.now() - startedAt
         const landmarks = result.landmarks[0] ?? null
         const visibility = landmarks ? bodyVisibility(landmarks) : 0
+        trackingQualityRef.current = visibility
         const rawDelta = landmarks ? poseDelta(landmarks, previousLandmarksRef.current) : 0
         const delta = smoothedDeltaRef.current * 0.7 + rawDelta * 0.3
         smoothedDeltaRef.current = delta
@@ -966,6 +1117,127 @@ function App() {
     }
   }
 
+  async function connectVoice() {
+    if (!AZURE_API_KEY) {
+      setVoiceStatus('missing API key')
+      setError('Set VITE_AZURE_OPENAI_API_KEY for the direct Azure Realtime demo.')
+      return
+    }
+    if (!coachAudioRef.current || realtimeClientRef.current) return
+    setVoiceStatus('connecting')
+    try {
+      const client = await connectAzureRealtime({
+        resource: AZURE_RESOURCE,
+        deployment: AZURE_DEPLOYMENT,
+        apiKey: AZURE_API_KEY,
+        audioElement: coachAudioRef.current,
+        onStatus: setVoiceStatus,
+        onTranscript(transcript) {
+          lastCoachSpeechAtRef.current = performance.now()
+          setCoachTranscript(transcript)
+        },
+        onTrace(entry) {
+          setRealtimeTrace((trace) => [...trace, entry].slice(-200))
+        },
+        async onToolCall(call) {
+          const result = await handleCoachTool(call)
+          const now = performance.now()
+          setEvents((events) => [{
+            id: ++eventIdRef.current,
+            type: `coach_tool_${call.name}`,
+            detail: JSON.stringify(result),
+            atMs: Math.max(0, now - sessionStartedAtRef.current),
+          }, ...events].slice(0, 16))
+          return result
+        },
+      })
+      realtimeClientRef.current = client
+      client.startGreeting()
+    } catch (cause) {
+      console.error(cause)
+      setVoiceStatus('error')
+      setError(cause instanceof Error ? cause.message : 'Azure Realtime connection failed.')
+    }
+  }
+
+  async function handleCoachTool(call: CoachToolCall) {
+    const current = routineRef.current
+    const expectedStep = call.arguments.expected_step === undefined ? current.stepIndex : Number(call.arguments.expected_step)
+    const reason = String(call.arguments.reason ?? '')
+    if (call.name === 'begin_session') {
+      if (call.arguments.consent !== true) return { accepted: false, error: 'explicit_consent_required' }
+      if (sessionStateRef.current !== 'session_setup') return { accepted: false, error: 'session_already_started' }
+      const now = performance.now()
+      sessionStartedAtRef.current = now
+      current.phase = 'running'
+      current.lastTickAt = now
+      sessionStateRef.current = 'waiting_for_practitioner'
+      setSessionState('waiting_for_practitioner')
+      setRoutine(({ stepIndex, round, holdMs, extraHoldMs, extensionCount }) => ({
+        phase: 'running', stepIndex, round, holdMs, extraHoldMs, extensionCount,
+      }))
+      setEvents((events) => [{
+        id: ++eventIdRef.current,
+        type: 'session_started',
+        detail: 'Practitioner agreed to begin. Waiting for Mountain recognition.',
+        atMs: 0,
+      }, ...events].slice(0, 16))
+      return { accepted: true, session_started: true, target: 'mountain' }
+    }
+    if (call.name === 'stay_silent') return { accepted: true, silent: true, reason }
+    if (call.name === 'offer_rest') return { accepted: true, offered: true, target: 'mountain', reason }
+    if (call.name === 'end_session') {
+      if (!['practitioner_request', 'stop', 'discomfort'].includes(reason)) return { accepted: false, error: 'invalid_reason' }
+      endSession(reason)
+      return { accepted: true, ended: true, reason }
+    }
+    if (expectedStep !== current.stepIndex) return { accepted: false, error: 'stale_step', current_step: current.stepIndex }
+    if (sessionStateRef.current !== 'active' || current.phase !== 'running') return { accepted: false, error: 'session_not_coaching' }
+
+    if (call.name === 'advance_pose') {
+      const holdComplete = current.holdMs >= routineTargetHoldMs(current)
+      if (!holdComplete && reason !== 'practitioner_request') return { accepted: false, error: 'hold_not_complete' }
+      skipStep(reason === 'practitioner_request' ? 'Practitioner requested advance.' : 'Validated hold advanced.')
+      return { accepted: true, advanced: true }
+    }
+    if (call.name === 'extend_hold') {
+      const confirmed = call.arguments.practitioner_confirmed === true
+      if (Number(call.arguments.seconds) !== 5) return { accepted: false, error: 'extension_must_be_five_seconds' }
+      if (stablePoseRef.current !== ROUTINE_STEPS[current.stepIndex].pose) return { accepted: false, error: 'target_not_stable' }
+      if (current.extensionCount > 0 && !confirmed) return { accepted: false, error: 'confirmation_required' }
+      current.extraHoldMs += 5_000
+      current.extensionCount += 1
+      setRoutine(({ phase, stepIndex, round, holdMs }) => ({
+        phase,
+        stepIndex,
+        round,
+        holdMs,
+        extraHoldMs: current.extraHoldMs,
+        extensionCount: current.extensionCount,
+      }))
+      return { accepted: true, added_seconds: 5, total_extensions: current.extensionCount }
+    }
+    if (call.name === 'repeat_pose') {
+      current.holdMs = 0
+      current.extraHoldMs = 0
+      current.extensionCount = 0
+      const now = performance.now()
+      current.lastTickAt = now
+      lastCoachMilestoneRef.current = 0
+      targetChangedAtRef.current = now
+      setRoutine({
+        phase: current.phase,
+        stepIndex: current.stepIndex,
+        round: current.round,
+        holdMs: 0,
+        extraHoldMs: 0,
+        extensionCount: 0,
+      })
+      return { accepted: true, repeated: true, target: ROUTINE_STEPS[current.stepIndex].pose }
+    }
+    return { accepted: false, error: 'unknown_tool' }
+  }
+
   function startSession() {
     const now = performance.now()
     sessionStartedAtRef.current = now
@@ -978,25 +1250,33 @@ function App() {
     candidatePoseSinceRef.current = now
     stablePoseRef.current = 'unknown'
     stablePoseConfidenceRef.current = 0
+    lastCoachUpdateAtRef.current = now
+    lastCoachMilestoneRef.current = 0
+    targetChangedAtRef.current = now
     deviationTrackersRef.current.clear()
-    routineRef.current = { phase: 'running', stepIndex: 0, round: 1, holdMs: 0, lastTickAt: now }
-    sessionStateRef.current = 'waiting_for_practitioner'
-    setSessionState('waiting_for_practitioner')
+    routineRef.current = { phase: 'paused', stepIndex: 0, round: 1, holdMs: 0, extraHoldMs: 0, extensionCount: 0, lastTickAt: now }
+    sessionStateRef.current = 'session_setup'
+    setSessionState('session_setup')
     setFeatures(EMPTY_FEATURES)
     setObservedPose({ pose: 'unknown', confidence: 0 })
     setStablePose({ pose: 'unknown', confidence: 0 })
     setActiveDeviations([])
-    setRoutine({ phase: 'running', stepIndex: 0, round: 1, holdMs: 0 })
-    setEvents([{ id: ++eventIdRef.current, type: 'session_started', detail: 'Round 1 begins with a stable full-body view and Mountain recognition.', atMs: 0 }])
+    setRoutine({ phase: 'paused', stepIndex: 0, round: 1, holdMs: 0, extraHoldMs: 0, extensionCount: 0 })
+    setCoachTranscript('')
+    setRealtimeTrace([])
+    setEvents([{ id: ++eventIdRef.current, type: 'coach_setup_started', detail: 'Connecting the coach before Session consent.', atMs: 0 }])
+    void connectVoice()
   }
 
-  function endSession() {
+  function endSession(reason = 'Ended manually.') {
     const now = performance.now()
     sessionStateRef.current = 'ended'
     routineRef.current.phase = 'idle'
     setSessionState('ended')
     setRoutine((current) => ({ ...current, phase: 'idle' }))
-    setEvents((current) => [{ id: ++eventIdRef.current, type: 'session_ended', detail: 'Ended manually.', atMs: Math.max(0, now - sessionStartedAtRef.current) }, ...current])
+    setEvents((current) => [{ id: ++eventIdRef.current, type: 'session_ended', detail: reason, atMs: Math.max(0, now - sessionStartedAtRef.current) }, ...current])
+    realtimeClientRef.current?.close()
+    realtimeClientRef.current = null
   }
 
   function togglePause() {
@@ -1005,7 +1285,7 @@ function App() {
     current.phase = current.phase === 'running' ? 'paused' : 'running'
     const now = performance.now()
     current.lastTickAt = now
-    setRoutine(({ stepIndex, round, holdMs }) => ({ phase: current.phase, stepIndex, round, holdMs }))
+    setRoutine(({ stepIndex, round, holdMs, extraHoldMs, extensionCount }) => ({ phase: current.phase, stepIndex, round, holdMs, extraHoldMs, extensionCount }))
     setEvents((events) => [{
       id: ++eventIdRef.current,
       type: current.phase === 'paused' ? 'routine_paused' : 'routine_resumed',
@@ -1014,7 +1294,7 @@ function App() {
     }, ...events].slice(0, 16))
   }
 
-  function skipStep() {
+  function skipStep(detail?: string) {
     const current = routineRef.current
     if (current.phase === 'idle') return
     const skipped = ROUTINE_STEPS[current.stepIndex]
@@ -1022,7 +1302,7 @@ function App() {
     const emittedEvents: PoseEvent[] = [{
       id: ++eventIdRef.current,
       type: 'routine_step_skipped',
-      detail: `${formatPose(skipped.pose)} skipped.`,
+      detail: detail ?? `${formatPose(skipped.pose)} skipped.`,
       atMs: Math.max(0, now - sessionStartedAtRef.current),
     }]
 
@@ -1031,6 +1311,8 @@ function App() {
         current.phase = 'idle'
         sessionStateRef.current = 'ended'
         setSessionState('ended')
+        realtimeClientRef.current?.close()
+        realtimeClientRef.current = null
         emittedEvents.unshift({
           id: ++eventIdRef.current,
           type: 'routine_completed',
@@ -1051,15 +1333,31 @@ function App() {
       current.stepIndex += 1
     }
     current.holdMs = 0
+    current.extraHoldMs = 0
+    current.extensionCount = 0
+    lastCoachMilestoneRef.current = 0
+    targetChangedAtRef.current = now
     current.lastTickAt = now
-    setRoutine({ phase: current.phase, stepIndex: current.stepIndex, round: current.round, holdMs: 0 })
+    setRoutine({ phase: current.phase, stepIndex: current.stepIndex, round: current.round, holdMs: 0, extraHoldMs: 0, extensionCount: 0 })
     setEvents((events) => [...emittedEvents, ...events].slice(0, 16))
+  }
+
+  function exportRealtimeTrace() {
+    const blob = new Blob([JSON.stringify(realtimeTrace, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `yoga-coach-trace-${new Date().toISOString().replaceAll(':', '-')}.json`
+    link.click()
+    URL.revokeObjectURL(url)
   }
 
   const canStart = modelStatus === 'ready' && cameraStatus === 'ready'
   const sessionRunning = !['idle', 'ended'].includes(sessionState)
+  const routineControllable = sessionRunning && sessionState !== 'session_setup'
   const target = ROUTINE_STEPS[routine.stepIndex]
-  const progress = Math.min(100, (routine.holdMs / target.holdMs) * 100)
+  const effectiveTargetHoldMs = routineTargetHoldMs(routine)
+  const progress = Math.min(100, (routine.holdMs / effectiveTargetHoldMs) * 100)
   const matchPercentage = profileMatch(target.pose, features)
 
   return (
@@ -1072,6 +1370,7 @@ function App() {
         <div className="status-cluster" aria-label="System status">
           <StatusDot label="Model" value={modelStatus} />
           <StatusDot label="Camera" value={cameraStatus} />
+          <StatusDot label="Voice" value={voiceStatus} />
         </div>
       </header>
 
@@ -1081,6 +1380,7 @@ function App() {
         <div className="stage-card">
           <div className="stage">
             <video ref={videoRef} muted playsInline />
+            <audio ref={coachAudioRef} autoPlay />
             <canvas ref={canvasRef} />
             {cameraStatus !== 'ready' && (
               <div className="stage-empty">
@@ -1097,13 +1397,13 @@ function App() {
               {cameraStatus === 'ready' ? 'Camera enabled' : cameraStatus === 'error' || cameraStatus === 'unsupported' ? 'Retry camera' : 'Enable camera'}
             </button>
             <button className="button-primary" onClick={startSession} disabled={!canStart || sessionRunning}>
-              {sessionState === 'ended' ? 'Start again' : 'Start'}
+              {sessionState === 'ended' ? 'Meet coach again' : 'Meet coach'}
             </button>
-            <button className="button-secondary" onClick={togglePause} disabled={!sessionRunning || routine.phase === 'idle'}>
+            <button className="button-secondary" onClick={togglePause} disabled={!routineControllable || routine.phase === 'idle'}>
               {routine.phase === 'paused' ? 'Resume' : 'Pause'}
             </button>
-            <button className="button-secondary" onClick={skipStep} disabled={!sessionRunning || routine.phase === 'idle'}>Skip</button>
-            <button className="button-quiet" onClick={endSession} disabled={!sessionRunning}>End</button>
+            <button className="button-secondary" onClick={() => skipStep()} disabled={!routineControllable || routine.phase === 'idle'}>Skip</button>
+            <button className="button-quiet" onClick={() => endSession()} disabled={!sessionRunning}>End</button>
           </div>
           {error && <p className="error-message">{error}</p>}
 
@@ -1116,11 +1416,24 @@ function App() {
               <span>{routine.phase}</span>
             </div>
             <div className="hold-row">
-              <strong>{(routine.holdMs / 1_000).toFixed(1)}s / {(target.holdMs / 1_000).toFixed(0)}s</strong>
+              <strong>{(routine.holdMs / 1_000).toFixed(1)}s / {(effectiveTargetHoldMs / 1_000).toFixed(0)}s</strong>
               <span>recognition gate {stablePose.pose === target.pose && sessionState === 'active' && routine.phase === 'running' ? 'open' : 'closed'}</span>
             </div>
             <div className="hold-track" aria-label={`${progress.toFixed(0)}% hold progress`}><i style={{ width: `${progress}%` }} /></div>
             <p className="routine-sequence">Mountain → Chair → Mountain → Warrior II L → Mountain → Warrior II R → Mountain · repeats</p>
+          </section>
+          <section className="voice-panel" aria-label="Realtime coach">
+            <div className="panel-heading"><div><p className="eyebrow">Azure GPT Realtime</p><h2>{AZURE_DEPLOYMENT}</h2></div><span>{voiceStatus}</span></div>
+            <p className="coach-transcript">{coachTranscript || 'The coach will speak after a grounded Pose Event or Practitioner turn.'}</p>
+            <div className="trace-actions"><span>{realtimeTrace.length} trace entries</span><button className="button-quiet" onClick={exportRealtimeTrace} disabled={realtimeTrace.length === 0}>Export trace</button></div>
+            <details className="trace-log">
+              <summary>Recent model calls and audio events</summary>
+              {[...realtimeTrace].reverse().slice(0, 40).map((entry, index) => (
+                <div className="trace-row" key={`${entry.at_ms}-${entry.type}-${index}`}>
+                  <time>{(entry.at_ms / 1_000).toFixed(1)}s</time><strong>{entry.direction} · {entry.type}</strong><p>{entry.detail}</p>
+                </div>
+              ))}
+            </details>
           </section>
         </div>
 
@@ -1175,7 +1488,7 @@ function App() {
         <p>Mountain: knees {POSE_RANGES.mountain.knees.join('–')}°, wrists at or below {POSE_RANGES.mountain.maxWristElevation}× shoulder height. Chair entry: both knees {POSE_RANGES.chair.entryKnees.join('–')}°, at least one knee ≤ {POSE_RANGES.chair.maxTargetKnee}°, and wrists ≥ {POSE_RANGES.chair.minWristElevation}×. Warrior II: stance ≥ {POSE_RANGES.warrior.minStance}×, named knee {POSE_RANGES.warrior.bentKnee.join('–')}°, opposite knee {POSE_RANGES.warrior.straightKnee.join('–')}°, elbows wide near shoulder height.</p>
       </details>
       <footer>
-        <p>Anatomical left/right comes from MediaPipe landmarks, not the mirrored display. No video, landmarks, or events leave this browser.</p>
+        <p>Anatomical left/right comes from MediaPipe landmarks, not the mirrored display. Video and raw landmarks stay local; microphone audio and compact Coach Context go to Azure OpenAI.</p>
         <p>Only frontal 2D evidence is shown: no depth, foot, load, or safety claims.</p>
       </footer>
     </main>
@@ -1191,10 +1504,10 @@ function Metric({ label, value }: { label: string; value: string }) {
 }
 
 const GUIDE_CUES: Record<Exclude<PoseName, 'unknown'>, [string, string]> = {
-  mountain: ['Arms relaxed', 'Feet under hips'],
-  chair: ['Bend both knees', 'Reach arms overhead'],
-  warrior_ii_left: ['Bend your left knee', 'Reach arms wide'],
-  warrior_ii_right: ['Bend your right knee', 'Reach arms wide'],
+  mountain: ['Stand comfortably tall', 'Let shoulders and arms relax'],
+  chair: ['Sit back gently', 'Reach up, shoulders easy'],
+  warrior_ii_left: ['Soften into the left knee', 'Reach wide, torso easy'],
+  warrior_ii_right: ['Soften into the right knee', 'Reach wide, torso easy'],
 }
 
 function PoseGuide({
