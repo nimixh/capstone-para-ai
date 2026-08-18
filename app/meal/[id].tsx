@@ -55,7 +55,7 @@ export default function MealEditScreen() {
 
   const dateStr = new Date(entry.occurredAt).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
 
-  const onSave = async () => {
+  const saveMeal = async (onComplete: () => void) => {
     if (saving) return
     setSaving(true)
     try {
@@ -67,11 +67,14 @@ export default function MealEditScreen() {
         carbsG: parseAmount(carbs),
         fatG: parseAmount(fat),
       })
-      router.back()
+      onComplete()
     } finally {
       setSaving(false)
     }
   }
+
+  const onSave = () => saveMeal(() => router.back())
+  const onConfirm = () => saveMeal(() => router.replace('/food'))
 
   const onDelete = () => {
     Alert.alert('Delete meal?', `"${entry.name}" will be removed from your log.`, [
@@ -139,8 +142,13 @@ export default function MealEditScreen() {
           </View>
         </View>
 
-        <Pressable accessibilityRole="button" testID="meal-save" onPress={() => void onSave()} style={[styles.saveButton, saving && styles.saveButtonDisabled]}>
-          <Text style={styles.saveButtonText}>{saving ? 'Saving…' : 'Save changes'}</Text>
+        {entry.status === 'pending' ? (
+          <Pressable accessibilityRole="button" testID="meal-confirm" onPress={() => void onConfirm()} style={[styles.confirmButton, saving && styles.saveButtonDisabled]}>
+            <Text style={styles.saveButtonText}>{saving ? 'Confirming…' : 'Confirm meal'}</Text>
+          </Pressable>
+        ) : null}
+        <Pressable accessibilityRole="button" testID="meal-save" onPress={() => void onSave()} style={[styles.saveButton, entry.status === 'pending' && styles.pendingSaveButton, saving && styles.saveButtonDisabled]}>
+          <Text style={[styles.saveButtonText, entry.status === 'pending' && styles.pendingSaveButtonText]}>{saving ? 'Saving…' : 'Save changes'}</Text>
         </Pressable>
         <Pressable accessibilityRole="button" testID="meal-delete" onPress={onDelete} style={styles.deleteButton}>
           <Icon name="trash" color={colors.red} size={16} />
@@ -189,9 +197,12 @@ const styles = StyleSheet.create({
   caloriesUnit: { color: colors.textDim, fontSize: 14 },
   macroGrid: { flexDirection: 'row', gap: 10 },
   macroCell: { flex: 1 },
+  confirmButton: { marginTop: 28, backgroundColor: colors.orange, borderRadius: radii.button, paddingVertical: 16, alignItems: 'center' },
   saveButton: { marginTop: 28, backgroundColor: colors.orange, borderRadius: radii.button, paddingVertical: 16, alignItems: 'center' },
+  pendingSaveButton: { marginTop: 10, backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.border },
   saveButtonDisabled: { opacity: 0.6 },
   saveButtonText: { color: '#1a1205', fontSize: 16, fontWeight: '800' },
+  pendingSaveButtonText: { color: colors.text },
   deleteButton: { marginTop: 14, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingVertical: 14, borderRadius: radii.button, borderWidth: 1, borderColor: colors.border },
   deleteButtonText: { color: colors.red, fontSize: 15, fontWeight: '700' },
 })

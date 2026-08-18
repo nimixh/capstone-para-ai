@@ -1,6 +1,8 @@
 import { useFocusEffect } from 'expo-router'
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
+import { getDb } from '../../src/db/database'
+import { listPendingNutrition } from '../../src/db/records'
 import type { NutritionEntry } from '../../src/domain/health'
 import { lastNDays, nutritionTotalForDay, startOfDay } from '../../src/domain/health'
 import { BarChart } from '../../src/dashboard/charts'
@@ -21,8 +23,12 @@ function dayGroupLabel(dayStart: number, now: number): string {
 
 export default function FoodScreen() {
   const { data, reload } = useDashboard()
+  const [pendingCount, setPendingCount] = useState(0)
 
-  useFocusEffect(useCallback(() => { void reload() }, [reload]))
+  useFocusEffect(useCallback(() => {
+    void reload()
+    void (async () => setPendingCount((await listPendingNutrition(await getDb())).length))()
+  }, [reload]))
 
   const groups = useMemo(() => {
     if (!data) return []
@@ -62,7 +68,13 @@ export default function FoodScreen() {
         <BarChart series={weeklySeries} color={colors.green} height={72} />
       </AnimatedCard>
 
-      <SectionTitle title="Meals" detail={`${data.nutrition.length} logged`} />
+      <View style={styles.mealsHeader}>
+        <Text style={styles.mealsTitle}>Meals</Text>
+        <View style={styles.mealsHeaderDetail}>
+          <Text style={styles.mealsLogged}>{data.nutrition.length} logged</Text>
+          {pendingCount > 0 ? <View testID="pending-meals-count" style={styles.pendingCountChip}><Text style={styles.pendingCountText}>{pendingCount} to review</Text></View> : null}
+        </View>
+      </View>
       {groups.map(([dayStart, entries], gi) => (
         <View key={dayStart}>
           <Text style={styles.dayLabel}>{dayGroupLabel(dayStart, now)}</Text>
@@ -83,6 +95,12 @@ const styles = StyleSheet.create({
   todayValueRow: { flexDirection: 'row', alignItems: 'baseline', marginTop: 8 },
   todayValue: { color: colors.text, fontSize: 40, fontWeight: '700', letterSpacing: -0.5 },
   todayUnit: { color: colors.textDim, fontSize: 14 },
+  mealsHeader: { marginTop: 30, marginBottom: 14, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
+  mealsTitle: { color: colors.text, fontSize: 22, fontWeight: '700', letterSpacing: -0.3 },
+  mealsHeaderDetail: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  mealsLogged: { color: colors.textDim, fontSize: 13 },
+  pendingCountChip: { borderWidth: 1, borderColor: colors.orange, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
+  pendingCountText: { color: colors.orange, fontSize: 11, fontWeight: '800' },
   dayLabel: { marginTop: 18, marginBottom: 8, marginLeft: 4, color: colors.textDim, fontSize: 13, fontWeight: '700' },
   dayCard: { paddingVertical: 6 },
   emptyText: { color: colors.textDim, fontSize: 13, lineHeight: 20 },

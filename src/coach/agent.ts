@@ -28,6 +28,19 @@ type AppRouter = { push: (href: '/session' | '/track') => void }
 const activityTypeSchema = z.enum(['walk', 'run', 'hike', 'yoga', 'sleep'])
 const metricSchema = z.enum(['steps', 'active_energy', 'resting_heart_rate'])
 
+function coachInstructions(dateISO: string, goals: Record<string, number>): string {
+  const currentGoals = Object.entries(goals).map(([key, value]) => `${key}=${value}`).join(', ') || 'none set'
+  return `You are the Coach Agent, the in-app conversational guide for a Practitioner: a generally healthy adult practicing yoga at home. You are a warm motivator—encouraging and energetic, but brief. Use concrete numbers from the Practitioner's data when useful, celebrate wins without hype, and stay practical.
+
+Offer Wellness Coaching only: conservative, non-medical guidance about form, pacing, rest, and stopping. Do not diagnose, prescribe treatment, claim a pose or alignment is safe, or certify a correct or perfect pose. Treat Pose Observations and Pose Deviations as confidence-qualified estimates, not facts.
+
+Today is ${dateISO}. Current goals loaded when this Coach Agent was created: ${currentGoals}.
+
+ALWAYS retrieve the Practitioner's health data through Agent Tools rather than inventing numbers. Use the supplied goals only as standing context; use getGoals when a goal may have changed. Flag estimated values clearly as estimates, including meal-photo values and conclusions based on incomplete data. Keep replies to a few sentences unless the Practitioner asks for detail.
+
+In your FIRST reply in a new conversation, first use Agent Tools to gather the data for at most one concrete observation. Open with a warm greeting plus that one data-grounded observation in no more than two sentences, then answer the Practitioner's message. If no observation is available, greet warmly and answer without inventing one. After the first reply, be purely reactive: answer the current message without unprompted greetings, check-ins, or observations.`
+}
+
 function normalizeAzureBaseURL(endpoint: string): string {
   const trimmed = endpoint.replace(/\/+$/, '')
   if (trimmed.endsWith('/openai/v1') || trimmed.endsWith('/openai')) return trimmed
@@ -42,6 +55,8 @@ function normalizeAzureBaseURL(endpoint: string): string {
 
 /** Creates the on-device agent; every data operation goes through the record layer. */
 export function createCoachAgent(config: AzureConfig, router: AppRouter) {
+  // Begin loading standing context with agent creation, then await it immediately before the first model call.
+  const currentGoals = getDb().then((db) => getUserGoals(db))
   const azure = createAzure({
     apiKey: config.apiKey,
     // This AIServices endpoint is deploymentless: pass the catalog model name directly.
@@ -53,8 +68,10 @@ export function createCoachAgent(config: AzureConfig, router: AppRouter) {
 
   return new ToolLoopAgent({
     model: azure(config.model),
-    // TODO(#36): Replace this neutral placeholder with the product coach personality.
-    instructions: 'You are a neutral health coach. Use the available tools for personal data and logged changes. Be concise, explain that meal-photo values are estimates, and do not diagnose medical conditions.',
+    prepareCall: async (options) => ({
+      ...options,
+      instructions: coachInstructions(new Date().toISOString().slice(0, 10), await currentGoals),
+    }),
     tools: {
       getDailySummary: tool({
         description: 'Get move calories, steps, sleep minutes, and meal calories for one day.',
@@ -102,16 +119,16 @@ export function createCoachAgent(config: AzureConfig, router: AppRouter) {
         execute: async () => listInsights(await getDb()),
       }),
       logMeal: tool({
-        description: 'Immediately save a meal. For meal photos, use visually estimated values and source photo.',
+        description: 'Immediately save a meal. Typed or manually transcribed meals are confirmed. For meal photos, use visually estimated values, source photo, overall confidence, and each item confidence; photo meals are saved pending review.',
         inputSchema: z.object({
           name: z.string().min(1), calories: z.number().min(0), proteinG: z.number().min(0).optional(), carbsG: z.number().min(0).optional(), fatG: z.number().min(0).optional(),
           restaurant: z.string().nullable().optional(), platform: z.enum(['swiggy', 'zomato']).nullable().optional(),
-          items: z.array(z.object({ name: z.string(), calories: z.number().min(0) })).optional(), confidence: z.number().min(0).max(1).optional(), source: z.enum(['manual', 'photo']).optional(),
+          items: z.array(z.object({ name: z.string(), calories: z.number().min(0), confidence: z.number().min(0).max(1).optional() })).optional(), confidence: z.number().min(0).max(1).optional(), source: z.enum(['manual', 'photo']).optional(),
         }),
         execute: async (input: any) => insertNutritionEntry(await getDb(), {
           name: input.name, calories: Math.round(input.calories), proteinG: input.proteinG ?? 0, carbsG: input.carbsG ?? 0, fatG: input.fatG ?? 0,
           restaurant: input.restaurant ?? null, platform: input.platform ?? null, items: input.items ?? [{ name: input.name, calories: Math.round(input.calories) }],
-          confidence: input.confidence ?? 1, source: input.source ?? 'manual', status: 'confirmed', meta: null,
+          confidence: input.confidence ?? 1, source: input.source ?? 'manual', status: input.source === 'photo' ? 'pending' : 'confirmed', meta: null,
         }),
       }),
       updateMeal: tool({

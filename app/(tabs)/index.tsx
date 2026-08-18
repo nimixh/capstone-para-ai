@@ -77,7 +77,7 @@ function CoachConversation({ conversation, config, onPersist, onConfigChange }: 
       const resized = await ImageManipulator.manipulateAsync(asset.uri, [{ resize: asset.width >= asset.height ? { width: 1024 } : { height: 1024 } }], { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG, base64: true })
       if (!resized.base64) return
       await sendMessage({ parts: [
-        { type: 'text', text: 'Estimate this meal photo. Treat all nutrition values as estimates, then log the meal with the logMeal tool using source photo.' },
+        { type: 'text', text: 'Estimate this meal photo. Treat all nutrition values as estimates, then log the meal with the logMeal tool using source photo, the overall confidence, and each item confidence.' },
         { type: 'file', mediaType: 'image/jpeg', url: `data:image/jpeg;base64,${resized.base64}`, filename: 'meal.jpg' },
       ] })
     } finally {
@@ -115,7 +115,7 @@ function CoachConversation({ conversation, config, onPersist, onConfigChange }: 
 }
 
 function EmptyState({ onConfigChange }: { onConfigChange: (config: AzureConfig) => void }) {
-  const { data, reload, reseed, clear } = useDashboard()
+  const { data, reload, clear, clearSeed, probeHealthConnect, syncHealthConnect, healthConnectStatus } = useDashboard()
   const [config, setConfig] = useState<AzureConfig | null>(null)
   useEffect(() => { void loadAzureConfig().then(setConfig) }, [])
   useFocusEffect(useCallback(() => { void reload() }, [reload]))
@@ -126,7 +126,7 @@ function EmptyState({ onConfigChange }: { onConfigChange: (config: AzureConfig) 
   return <>
     <Text style={styles.greeting}>{greeting(now)}.</Text><Text style={styles.greetingSub}>{date} — here is your day at a glance. Ask me anything about it.</Text>
     <HeroBalance data={data} now={now} days={days} />
-    <DevTools onReseed={() => void reseed()} onClear={() => void clear()} azureConfig={config} onSaveAzureConfig={(next) => { void saveAzureConfig(next); setConfig(next); onConfigChange(next) }} />
+    <DevTools onClearSeed={() => void clearSeed()} onClear={() => void clear()} onProbeHealthConnect={probeHealthConnect} onSyncHealthConnect={syncHealthConnect} healthConnectStatus={healthConnectStatus} azureConfig={config} onSaveAzureConfig={(next) => { void saveAzureConfig(next); setConfig(next); onConfigChange(next) }} />
   </>
 }
 
