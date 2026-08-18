@@ -24,6 +24,12 @@
         border-radius: 16px;
       }
 
+      /* RouteMap switches this on for the activity-detail hero. */
+      .route-map-hero #map,
+      .route-map-hero .maplibregl-canvas {
+        border-radius: 0;
+      }
+
       .maplibregl-canvas:focus {
         outline: none;
       }
@@ -74,6 +80,11 @@
         var fallbackUsed = false;
         var readySent = false;
         var emptyMessage;
+        var hasFittedRoute = false;
+        var routeSignature = '';
+
+        var CAMERA_PITCH = 53;
+        var CAMERA_BEARING = -20;
 
         var OPEN_FREE_MAP_DARK_STYLE = 'https://tiles.openfreemap.org/styles/dark';
         var CARTO_DARK_STYLE = {
@@ -163,6 +174,62 @@
           };
         }
 
+        function firstTextSymbolLayer() {
+          var layers = (map.getStyle() && map.getStyle().layers) || [];
+          for (var i = 0; i < layers.length; i += 1) {
+            if (layers[i].type === 'symbol' && layers[i].layout && layers[i].layout['text-field']) {
+              return layers[i].id;
+            }
+          }
+          return undefined;
+        }
+
+        function buildingSource() {
+          var style = map.getStyle() || {};
+          var sources = style.sources || {};
+          var layers = style.layers || [];
+
+          // Inspect the active style rather than assuming a source name. The OpenFreeMap
+          // style exposes OpenMapTiles buildings as the `building` source layer, while
+          // the CARTO fallback has only a raster source and returns no candidate here.
+          for (var i = 0; i < layers.length; i += 1) {
+            var layer = layers[i];
+            if (layer['source-layer'] === 'building' && layer.source
+              && sources[layer.source] && sources[layer.source].type === 'vector') {
+              return layer.source;
+            }
+          }
+
+          var sourceNames = Object.keys(sources);
+          for (var j = 0; j < sourceNames.length; j += 1) {
+            var sourceName = sourceNames[j];
+            if (sources[sourceName].type === 'vector') return sourceName;
+          }
+          return null;
+        }
+
+        function installBuildingLayer() {
+          if (map.getLayer('route-3d-buildings')) return;
+          var source = buildingSource();
+          if (!source) return;
+
+          map.addLayer({
+            id: 'route-3d-buildings',
+            type: 'fill-extrusion',
+            source: source,
+            'source-layer': 'building',
+            minzoom: 14,
+            filter: ['!=', ['get', 'hide_3d'], true],
+            paint: {
+              'fill-extrusion-color': '#19191f',
+              'fill-extrusion-height': ['to-number', ['get', 'render_height'], ['get', 'height'], 10],
+              'fill-extrusion-base': ['to-number', ['get', 'render_min_height'], ['get', 'min_height'], 0],
+              'fill-extrusion-opacity': 0.9,
+              'fill-extrusion-vertical-gradient': true
+            }
+          }, firstTextSymbolLayer());
+        }
+
         function installRouteLayers() {
           if (!map.getSource('route')) {
             map.addSource('route', { type: 'geojson', data: routeFeatureCollection() });
@@ -171,14 +238,14 @@
               type: 'line',
               source: 'route',
               layout: { 'line-cap': 'round', 'line-join': 'round' },
-              paint: { 'line-color': '#ff9f0a', 'line-width': 12, 'line-opacity': 0.24, 'line-blur': 3 }
+              paint: { 'line-color': '#ff9f0a', 'line-width': 18, 'line-opacity': 0.3, 'line-blur': 6 }
             });
             map.addLayer({
               id: 'route-line',
               type: 'line',
               source: 'route',
               layout: { 'line-cap': 'round', 'line-join': 'round' },
-              paint: { 'line-color': '#ff9f0a', 'line-width': 5, 'line-opacity': 0.98 }
+              paint: { 'line-color': '#ff9f0a', 'line-width': 5.5, 'line-opacity': 1 }
             });
           }
 
@@ -188,17 +255,26 @@
               id: 'route-marker-halo',
               type: 'circle',
               source: 'route-markers',
-              paint: { 'circle-radius': 8, 'circle-color': '#ff9f0a', 'circle-opacity': 0.22, 'circle-blur': 0.25 }
+              paint: { 'circle-radius': 12, 'circle-color': '#ff9f0a', 'circle-opacity': 0.24, 'circle-blur': 0.45 }
             });
             map.addLayer({
-              id: 'route-marker',
+              id: 'route-marker-ring',
               type: 'circle',
               source: 'route-markers',
               paint: {
-                'circle-radius': 4.5,
-                'circle-color': ['match', ['get', 'role'], 'start', '#ff9f0a', '#17171a'],
-                'circle-stroke-color': '#ff9f0a',
-                'circle-stroke-width': 2
+                'circle-radius': ['match', ['get', 'role'], 'start', 7.5, 6],
+                'circle-color': '#0b0b0d',
+                'circle-stroke-color': ['match', ['get', 'role'], 'start', '#f5f5f7', '#ff9f0a'],
+                'circle-stroke-width': 1.5
+              }
+            });
+            map.addLayer({
+              id: 'route-marker-core',
+              type: 'circle',
+              source: 'route-markers',
+              paint: {
+                'circle-radius': ['match', ['get', 'role'], 'start', 4.5, 3.5],
+                'circle-color': ['match', ['get', 'role'], 'start', '#ff9f0a', '#17171a']
               }
             });
           }
@@ -206,8 +282,18 @@
 
         function fitRoute() {
           if (!route.length) return;
+          var duration = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+            ? 0
+            : (hasFittedRoute ? 0 : 700);
           if (route.length === 1) {
-            map.jumpTo({ center: [route[0].longitude, route[0].latitude], zoom: 15 });
+            map.easeTo({
+              center: [route[0].longitude, route[0].latitude],
+              zoom: 15,
+              pitch: CAMERA_PITCH,
+              bearing: CAMERA_BEARING,
+              duration: duration
+            });
+            hasFittedRoute = true;
             return;
           }
 
@@ -222,10 +308,13 @@
             maxLatitude = Math.max(maxLatitude, point.latitude);
           });
           map.fitBounds([[minLongitude, minLatitude], [maxLongitude, maxLatitude]], {
-            padding: { top: 28, right: 28, bottom: 28, left: 28 },
+            padding: { top: 44, right: 32, bottom: 88, left: 32 },
             maxZoom: 16,
-            duration: 0
+            pitch: CAMERA_PITCH,
+            bearing: CAMERA_BEARING,
+            duration: duration
           });
+          hasFittedRoute = true;
         }
 
         function renderRoute() {
@@ -242,7 +331,15 @@
         }
 
         function drawRoute(message) {
-          route = toRoute(message);
+          var nextRoute = toRoute(message);
+          var nextSignature = nextRoute.map(function (point) {
+            return point.latitude + ',' + point.longitude;
+          }).join('|');
+          if (nextSignature !== routeSignature) {
+            hasFittedRoute = false;
+            routeSignature = nextSignature;
+          }
+          route = nextRoute;
           renderRoute();
         }
 
@@ -275,8 +372,8 @@
             style: OPEN_FREE_MAP_DARK_STYLE,
             center: [77.5946, 12.9716],
             zoom: 13,
-            bearing: -12,
-            pitch: 35,
+            bearing: CAMERA_BEARING,
+            pitch: CAMERA_PITCH,
             maxPitch: 60,
             attributionControl: false,
             maplibreLogo: false,
@@ -289,6 +386,8 @@
           map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
           map.on('style.load', function () {
             styleReady = true;
+            map.jumpTo({ pitch: CAMERA_PITCH, bearing: CAMERA_BEARING });
+            installBuildingLayer();
             installRouteLayers();
             renderRoute();
             if (!readySent) {

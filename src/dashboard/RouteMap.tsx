@@ -15,6 +15,8 @@ type RoutePointWithCoordinates = RoutePoint & {
 type RouteMapProps = {
   route: RoutePoint[]
   onError: () => void
+  height?: number
+  variant?: 'inline' | 'hero'
 }
 
 // Seeded routes are normalized x/y traces, not captured GPS coordinates. Place the demo
@@ -57,11 +59,15 @@ function toMapPoints(route: RoutePoint[]): MapPoint[] {
     })
 }
 
-export function RouteMap({ route, onError }: RouteMapProps) {
+export function RouteMap({ route, onError, height = 220, variant = 'inline' }: RouteMapProps) {
   const webView = useRef<WebView>(null)
   const mapRoute = useMemo(() => toMapPoints(route), [route])
   const routeMessage = useMemo(() => JSON.stringify({ type: 'route', route: mapRoute }), [mapRoute])
-  const injectedRoute = useMemo(() => `window.receiveRoute(${routeMessage}); true;`, [routeMessage])
+  const injectedRoute = useMemo(() => `
+    document.documentElement.classList.toggle('route-map-hero', ${variant === 'hero'});
+    window.receiveRoute(${routeMessage});
+    true;
+  `, [routeMessage, variant])
 
   const postRoute = () => webView.current?.postMessage(routeMessage)
 
@@ -80,7 +86,7 @@ export function RouteMap({ route, onError }: RouteMapProps) {
   }
 
   return (
-    <View style={styles.frame}>
+    <View style={[styles.frame, { height }, variant === 'hero' && styles.heroFrame]}>
       <WebView
         ref={webView}
         accessibilityLabel="Route map"
@@ -120,6 +126,12 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 5 },
     shadowOpacity: 0.28,
     shadowRadius: 12,
+  },
+  heroFrame: {
+    borderRadius: 0,
+    borderWidth: 0,
+    elevation: 0,
+    shadowOpacity: 0,
   },
   webView: { flex: 1, backgroundColor: colors.card },
   loading: { flex: 1, backgroundColor: colors.card },

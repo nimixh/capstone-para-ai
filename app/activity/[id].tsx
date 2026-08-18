@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { getDb } from '../../src/db/database'
 import { getActivity } from '../../src/db/records'
@@ -27,6 +27,14 @@ function yogaSessionMeta(meta: Activity['meta']): YogaSessionMeta | null {
 
 function formatPercentage(value: number | null): string {
   return value === null ? '—' : `${value}%`
+}
+
+function formatRouteDuration(totalS: number): string {
+  const hours = Math.floor(totalS / 3600)
+  const minutes = Math.floor((totalS % 3600) / 60)
+  const seconds = totalS % 60
+  if (hours > 0) return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+  return `${minutes}:${String(seconds).padStart(2, '0')}`
 }
 
 export default function ActivityDetailScreen() {
@@ -60,6 +68,77 @@ export default function ActivityDetailScreen() {
   const yogaMeta = isYoga ? yogaSessionMeta(activity.meta) : null
   const dateStr = new Date(activity.startedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
   const timeStr = new Date(activity.startedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  const route = activity.route
+
+  if (route) {
+    const heroHeight = Math.round(height * 0.6)
+
+    return (
+      <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
+        <Header title={activity.title} onBack={() => router.back()} />
+        <ScrollView contentContainerStyle={styles.routeScrollContent} showsVerticalScrollIndicator={false}>
+          <View style={styles.heroMapArea}>
+            {!mapFailed ? (
+              <RouteMap route={route} height={heroHeight} variant="hero" onError={() => setMapFailed(true)} />
+            ) : (
+              <View style={[styles.routeFallback, { height: heroHeight }]}>
+                <AnimatedTrace route={route} width={width} height={heroHeight} replayKey={replayKey} />
+              </View>
+            )}
+            <View style={styles.routeStatsCard}>
+              <View style={styles.sheetTopRow}>
+                <Text style={styles.sheetDate}>{dateStr}</Text>
+                <Text style={styles.sheetTime}>{timeStr}</Text>
+              </View>
+              <View style={styles.routeStatsRow}>
+                <View style={styles.stat}>
+                  <Text style={styles.routeStatValue}>{activity.distanceM == null ? '—' : `${(activity.distanceM / 1000).toFixed(1)} km`}</Text>
+                  <Text style={styles.statLabel}>Distance</Text>
+                </View>
+                <View style={styles.stat}>
+                  <Text style={styles.routeStatValue}>{formatRouteDuration(activity.durationS)}</Text>
+                  <Text style={styles.statLabel}>Duration</Text>
+                </View>
+                <View style={styles.stat}>
+                  <CountUp value={activity.points} style={styles.routeStatValue} />
+                  <Text style={styles.statLabel}>Points</Text>
+                </View>
+              </View>
+            </View>
+          </View>
+
+          <View style={styles.routeDetails}>
+            {activity.note ? <Text style={styles.sheetNote}>{activity.note}</Text> : null}
+            {yogaMeta ? (
+              <View style={styles.yogaSection}>
+                <View style={styles.yogaSectionHeader}>
+                  <Text style={styles.yogaSectionTitle}>YOGA SESSION</Text>
+                  <Text style={styles.yogaOutcome}>{yogaMeta.outcome ?? (yogaMeta.summary.completed ? 'completed' : 'ended')}</Text>
+                </View>
+                <Text style={styles.yogaDuration}>Session duration · {formatDuration(Math.round(yogaMeta.summary.durationMs / 1000))}</Text>
+                {yogaMeta.summary.poses.map((pose) => (
+                  <View key={`${pose.pose}-${pose.attempts}`} style={styles.poseRow}>
+                    <Text style={styles.poseName}>{formatPose(pose.pose as PoseName)}</Text>
+                    <Text style={styles.poseMetrics}>{pose.completedHolds}/{pose.attempts} holds · {formatPercentage(pose.averageMatch)} match · {formatPercentage(pose.steadiness)} steady</Text>
+                    <Text style={styles.poseCorrections}>{pose.corrections} corrections</Text>
+                  </View>
+                ))}
+                {yogaMeta.events ? <Text style={styles.poseEventCount}>{yogaMeta.events.length} pose events recorded</Text> : null}
+              </View>
+            ) : null}
+            <View style={styles.buttonRow}>
+              <Pressable accessibilityRole="button" testID="detail-map" style={styles.ghostButton} onPress={() => Alert.alert('Map view', 'Live map tiles plug in here once GPS tracking is connected. Routes are stored as normalized traces for now.')}>
+                <Text style={styles.ghostButtonText}>⌖ Map</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" testID="detail-replay" style={styles.ghostButton} onPress={() => setReplayKey((k) => k + 1)}>
+                <Text style={[styles.ghostButtonText, { color: colors.orange }]}>▶ Replay</Text>
+              </Pressable>
+            </View>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    )
+  }
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
@@ -152,6 +231,26 @@ const styles = StyleSheet.create({
   headerButtonText: { color: colors.text, fontSize: 24, marginTop: -3 },
   headerTitle: { flex: 1, textAlign: 'center', color: colors.text, fontSize: 17, fontWeight: '700' },
   traceArea: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  routeScrollContent: { paddingBottom: 22 },
+  heroMapArea: { width: '100%' },
+  routeFallback: { width: '100%', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
+  routeStatsCard: {
+    marginHorizontal: 16,
+    marginTop: -76,
+    padding: 18,
+    backgroundColor: colors.card,
+    borderRadius: radii.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    elevation: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.32,
+    shadowRadius: 16,
+  },
+  routeStatsRow: { flexDirection: 'row', justifyContent: 'space-around', marginTop: 16, paddingTop: 16, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  routeStatValue: { color: colors.text, fontSize: 21, fontWeight: '700' },
+  routeDetails: { paddingHorizontal: 22, paddingTop: 20 },
   yogaHero: { alignItems: 'center' },
   yogaHeroGlyph: { fontSize: 72, color: colors.lime },
   yogaHeroLabel: { marginTop: 14, color: colors.textDim, fontSize: 14 },
