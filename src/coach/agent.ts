@@ -3,6 +3,7 @@ import { DirectChatTransport, ToolLoopAgent, tool, type InferAgentUIMessage } fr
 import { fetch as expoFetch } from 'expo/fetch'
 import { z } from 'zod'
 import { getDb } from '../db/database'
+import { localDateISO } from '../domain/health'
 import {
   confirmPendingNutritionEntry,
   deleteNutritionEntry,
@@ -70,7 +71,7 @@ export function createCoachAgent(config: AzureConfig, router: AppRouter) {
     model: azure(config.model),
     prepareCall: async (options) => ({
       ...options,
-      instructions: coachInstructions(new Date().toISOString().slice(0, 10), await currentGoals),
+      instructions: coachInstructions(localDateISO(Date.now()), await currentGoals),
     }),
     tools: {
       getDailySummary: tool({

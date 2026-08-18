@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import {
-  healthConnectActivityType, healthConnectExercise, healthConnectHeartRate,
+  dedupeStepsByOrigin, healthConnectActivityType, healthConnectExercise, healthConnectHeartRate,
   healthConnectRoute, healthConnectSteps,
 } from '../../src/domain/healthConnect'
 
@@ -49,4 +49,32 @@ test('Health Connect heart-rate records flatten to idempotent per-sample rows', 
   })
   assert.deepEqual(samples.map((sample) => sample.externalId), ['hc-record-1:sample-0', 'hc-record-1:sample-1'])
   assert.deepEqual(samples.map((sample) => sample.value), [74, 78])
+})
+
+test('duplicate step origins resolve per local day: higher total wins, ties keep Samsung Health', () => {
+  const preferred = 'com.sec.android.app.shealth'
+  const granular = 'com.android.healthconnect.phone.abc123'
+  const day = (hour: number) => {
+    const date = new Date(2026, 7, 10, hour)
+    return { startTime: date.toISOString(), endTime: new Date(date.getTime() + 60_000).toISOString() }
+  }
+  const records = [
+    { ...day(0), count: 3477, metadata: { dataOrigin: preferred } },
+    { ...day(9), count: 2000, metadata: { dataOrigin: granular } },
+    { ...day(18), count: 1477, metadata: { dataOrigin: granular } },
+    { ...day(23), count: 800, metadata: { dataOrigin: granular } },
+  ]
+  // Tie at 3477 each: the preferred origin's single record is kept.
+  const tied = dedupeStepsByOrigin(records.filter((r) => r.count !== 800))
+  assert.equal(tied.length, 1)
+  assert.equal(tied[0].count, 3477)
+
+  // Granular origin captured more (late-day steps): it wins the day.
+  const granularWins = dedupeStepsByOrigin(records)
+  assert.equal(granularWins.length, 3)
+  assert.ok(granularWins.every((r) => r.metadata.dataOrigin === granular))
+
+  // A day with only granular records keeps them.
+  const granularOnly = dedupeStepsByOrigin([{ ...day(9), count: 500, metadata: { dataOrigin: granular } }])
+  assert.equal(granularOnly.length, 1)
 })

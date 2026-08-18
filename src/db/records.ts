@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite'
 import { resultToActivityMeta, type SessionResult } from '../../shared/sessionProtocol'
 import type { Activity, Insight, MetricSample, NutritionEntry, RoutePoint, SeedData } from '../domain/health'
-import { DAY_MS, dailySeries, nutritionTotalForDay, sleepFromActivities, startOfDay } from '../domain/health'
+import { DAY_MS, dailySeries, localDateISO, nutritionTotalForDay, sleepFromActivities, startOfDay } from '../domain/health'
 import { findDuplicateActivity, resolveDuplicateSurvivor } from '../domain/dedupe'
 
 type ActivityRow = {
@@ -134,7 +134,7 @@ export async function getDailySummary(db: SQLiteDatabase, dateISO?: string): Pro
   const sampleValues = samples.map(toMetricSample)
   const day = [dayStart]
   return {
-    dateISO: new Date(dayStart).toISOString().slice(0, 10),
+    dateISO: localDateISO(dayStart),
     moveKcal: dailySeries(sampleValues, 'active_energy', day)[0]?.value ?? 0,
     steps: dailySeries(sampleValues, 'steps', day)[0]?.value ?? 0,
     sleepMinutes: sleepFromActivities(activities.map(toActivity), day)[0]?.value ?? 0,
@@ -347,6 +347,18 @@ export async function getSyncCursor(db: SQLiteDatabase, source: string): Promise
 
 export async function setSyncCursor(db: SQLiteDatabase, source: string, cursor: string | null): Promise<void> {
   await db.runAsync('INSERT OR REPLACE INTO sync_state (source, cursor, updated_at) VALUES (?, ?, ?)', source, cursor, Date.now())
+}
+
+/**
+ * Delete health_connect step samples recorded since `sinceMs`. Sync reads a full window and
+ * re-imports deduped winners, so prior rows in the window are cleared first (delete-then-insert).
+ */
+export async function deleteHealthConnectStepsSince(db: SQLiteDatabase, sinceMs: number): Promise<number> {
+  const result = await db.runAsync(
+    `DELETE FROM metric_samples WHERE source = 'health_connect' AND type = 'steps' AND recorded_at >= ?`,
+    sinceMs,
+  )
+  return result.changes
 }
 
 export type SourceSyncStatus = { lastSyncAt: number | null; activityRows: number; sampleRows: number }

@@ -85,6 +85,14 @@ export function startOfDay(ts: number): number {
   return d.getTime()
 }
 
+/** Local-calendar YYYY-MM-DD for an epoch ms (toISOString would shift the date in UTC+ timezones). */
+export function localDateISO(ts: number): string {
+  const d = new Date(ts)
+  const month = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}-${month}-${day}`
+}
+
 export function lastNDays(now: number, n: number): number[] {
   const today = startOfDay(now)
   return Array.from({ length: n }, (_, i) => today - (n - 1 - i) * DAY_MS)

@@ -39,6 +39,38 @@ export function healthConnectActivityType(exerciseType: number): ActivityType {
   return 'exercise'
 }
 
+export const PREFERRED_STEPS_ORIGIN = 'com.sec.android.app.shealth'
+
+function localDay(iso: string): string {
+  const parsed = new Date(iso)
+  return Number.isFinite(parsed.getTime()) ? parsed.toLocaleDateString('en-CA') : ''
+}
+
+/**
+ * Multiple HC origins can report the SAME steps (e.g. Samsung Health's daily record plus
+ * per-minute phone-sensor records); summing both double-counts. Per local day, keep only
+ * the origin with the highest total — a daily aggregate can finalize minutes before
+ * midnight and miss late steps, which the granular origin still captures.
+ * Ties resolve to the preferred origin (Samsung Health) for stability.
+ */
+export function dedupeStepsByOrigin<T extends IntervalRecord & { count: number }>(records: T[], preferredOrigin: string = PREFERRED_STEPS_ORIGIN): T[] {
+  const originOf = (record: T): string => record.metadata?.dataOrigin ?? ''
+  const sumByDayOrigin = new Map<string, number>()
+  for (const record of records) {
+    const key = `${localDay(record.startTime)}|${originOf(record)}`
+    sumByDayOrigin.set(key, (sumByDayOrigin.get(key) ?? 0) + record.count)
+  }
+  const winnerByDay = new Map<string, string>()
+  for (const [key, sum] of sumByDayOrigin) {
+    const day = key.slice(0, 10)
+    const origin = key.slice(11)
+    const winner = winnerByDay.get(day)
+    const winnerSum = winner === undefined ? Number.NEGATIVE_INFINITY : sumByDayOrigin.get(`${day}|${winner}`) ?? 0
+    if (sum > winnerSum || (sum === winnerSum && origin === preferredOrigin)) winnerByDay.set(day, origin)
+  }
+  return records.filter((record) => originOf(record) === winnerByDay.get(localDay(record.startTime)))
+}
+
 /** Preserve true coordinates while retaining x/y for existing trace consumers. */
 export function healthConnectRoute(points: HealthConnectRouteLocation[]): RoutePoint[] {
   return points
