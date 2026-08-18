@@ -17,6 +17,8 @@ import {
   type CanonicalPoseEventType,
   type CoachContext,
 } from './coaching'
+import { postSessionMessage } from './sessionBridge'
+import type { SessionResult } from '../../shared/sessionProtocol'
 
 const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.0.1/wasm'
 const MODEL_URL =
@@ -63,11 +65,19 @@ type FeatureKey =
   | 'armSpan'
   | 'elbowSpan'
 
-type PoseEvent = {
+type DisplayEvent = {
   id: number
   type: string
   detail: string
   atMs: number
+}
+
+type SessionSummary = NonNullable<SessionResult['summary']>
+type SessionHold = SessionSummary['holds'][number]
+type SessionPoseEvent = NonNullable<SessionResult['events']>[number]
+type ActiveSessionHold = Pick<SessionHold, 'id' | 'pose' | 'round' | 'step' | 'targetMs' | 'trackedMs' | 'recognizedMs' | 'matchMeasuredMs' | 'corrections' | 'interruptions'> & {
+  matchWeightedMs: number
+  visibilityWeightedMs: number
 }
 
 type Metrics = {
@@ -582,6 +592,14 @@ function App() {
   const smoothedDeltaRef = useRef(0)
   const inferenceWindowRef = useRef({ startedAt: performance.now(), count: 0 })
   const eventIdRef = useRef(0)
+  const sessionIdRef = useRef('')
+  const sessionStartedIsoRef = useRef('')
+  const sessionResultSentRef = useRef(false)
+  const completedHoldsRef = useRef(0)
+  const interruptionsRef = useRef(0)
+  const activeHoldRef = useRef<ActiveSessionHold | null>(null)
+  const holdsRef = useRef<SessionHold[]>([])
+  const poseEventsRef = useRef<SessionPoseEvent[]>([])
   const candidatePoseRef = useRef<PoseName>('unknown')
   const candidatePoseSinceRef = useRef(0)
   const stablePoseRef = useRef<PoseName>('unknown')
@@ -607,7 +625,7 @@ function App() {
   const [modelStatus, setModelStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [cameraStatus, setCameraStatus] = useState<'off' | 'starting' | 'ready' | 'error' | 'unsupported'>('off')
   const [sessionState, setSessionState] = useState<SessionState>('idle')
-  const [events, setEvents] = useState<PoseEvent[]>([])
+  const [events, setEvents] = useState<DisplayEvent[]>([])
   const [metrics, setMetrics] = useState<Metrics>({ inferenceMs: 0, updatesPerSecond: 0, bodyVisibility: 0, poseDelta: 0 })
   const [features, setFeatures] = useState<Features>(EMPTY_FEATURES)
   const [observedPose, setObservedPose] = useState({ pose: 'unknown' as PoseName, confidence: 0 })
@@ -618,6 +636,128 @@ function App() {
   const [coachTranscript, setCoachTranscript] = useState('')
   const [realtimeTrace, setRealtimeTrace] = useState<RealtimeTraceEntry[]>([])
   const [error, setError] = useState('')
+
+  function beginCurrentHold() {
+    if (activeHoldRef.current || !sessionIdRef.current) return
+    const current = routineRef.current
+    const target = ROUTINE_STEPS[current.stepIndex]
+    if (!target) return
+    activeHoldRef.current = {
+      id: `${sessionIdRef.current}-${current.round}-${current.stepIndex}`,
+      pose: target.pose,
+      round: current.round,
+      step: current.stepIndex,
+      targetMs: routineTargetHoldMs(current),
+      trackedMs: 0,
+      recognizedMs: 0,
+      matchWeightedMs: 0,
+      matchMeasuredMs: 0,
+      visibilityWeightedMs: 0,
+      corrections: 0,
+      interruptions: 0,
+    }
+  }
+
+  function finishCurrentHold(validatedMs = routineRef.current.holdMs) {
+    const active = activeHoldRef.current
+    if (!active) return
+    const percent = (weighted: number, duration: number) => duration > 0 ? Math.round(weighted / duration) : null
+    holdsRef.current.push({
+      id: active.id,
+      pose: active.pose,
+      round: active.round,
+      step: active.step,
+      targetMs: active.targetMs,
+      trackedMs: Math.round(active.trackedMs),
+      recognizedMs: Math.round(active.recognizedMs),
+      matchMeasuredMs: Math.round(active.matchMeasuredMs),
+      corrections: active.corrections,
+      interruptions: active.interruptions,
+      validatedMs: Math.round(validatedMs),
+      averageMatch: percent(active.matchWeightedMs, active.matchMeasuredMs),
+      steadiness: percent(active.recognizedMs * 100, active.trackedMs),
+      averageVisibility: percent(active.visibilityWeightedMs, active.trackedMs),
+      completed: validatedMs >= active.targetMs,
+    })
+    activeHoldRef.current = null
+  }
+
+  function recordHoldObservation(elapsedMs: number, visibility: number, matched: boolean, matchPercentage: number | null) {
+    const active = activeHoldRef.current
+    if (!active || elapsedMs <= 0) return
+    active.trackedMs += elapsedMs
+    active.visibilityWeightedMs += visibility * 100 * elapsedMs
+    if (!matched || matchPercentage === null) return
+    active.recognizedMs += elapsedMs
+    active.matchWeightedMs += matchPercentage * elapsedMs
+    active.matchMeasuredMs += elapsedMs
+  }
+
+  function recordPoseEvent(type: string, now: number, deviation?: Deviation) {
+    const eventTypes: Record<string, SessionPoseEvent['type'] | undefined> = {
+      practitioner_missing: 'tracking_lost',
+      practitioner_returned: 'tracking_restored',
+      pose_entered: 'pose_entered',
+      pose_exited: 'pose_exited',
+      routine_step_completed: 'pose_hold_completed',
+      deviation_started: 'deviation_started',
+      deviation_changed: 'deviation_changed',
+      deviation_resolved: 'deviation_resolved',
+    }
+    const eventType = eventTypes[type]
+    if (!eventType) return
+    const event: SessionPoseEvent = {
+      type: eventType,
+      atMs: Math.max(0, Math.round(now - sessionStartedAtRef.current)),
+      observation: { pose: stablePoseRef.current, confidence: stablePoseConfidenceRef.current },
+      ...(deviation ? {
+        deviation: {
+          ...deviation,
+          pose: deviation.pose as Exclude<PoseName, 'unknown'>,
+          anatomicalArea: deviation.anatomicalArea as 'left' | 'right' | 'arms' | 'body',
+          metric: deviation.metric as 'degrees' | 'shoulder widths',
+        },
+      } : {}),
+    }
+    poseEventsRef.current.push(event)
+  }
+
+  function sessionSummary(outcome: 'completed' | 'ended' | 'cancelled', now: number): SessionSummary {
+    const holds = holdsRef.current
+    const poses = [...new Set(holds.map((hold) => hold.pose))].map((pose) => {
+      const attempts = holds.filter((hold) => hold.pose === pose)
+      const trackedMs = attempts.reduce((total, hold) => total + hold.trackedMs, 0)
+      const recognizedMs = attempts.reduce((total, hold) => total + hold.recognizedMs, 0)
+      const matchMeasuredMs = attempts.reduce((total, hold) => total + hold.matchMeasuredMs, 0)
+      const matchWeightedMs = attempts.reduce((total, hold) => total + (hold.averageMatch ?? 0) * hold.matchMeasuredMs, 0)
+      const visibilityWeightedMs = attempts.reduce((total, hold) => total + (hold.averageVisibility ?? 0) * hold.trackedMs, 0)
+      const percent = (weighted: number, duration: number) => duration > 0 ? Math.round(weighted / duration) : null
+      return {
+        pose,
+        attempts: attempts.length,
+        completedHolds: attempts.filter((hold) => hold.completed).length,
+        validatedMs: attempts.reduce((total, hold) => total + hold.validatedMs, 0),
+        targetMs: attempts.reduce((total, hold) => total + hold.targetMs, 0),
+        averageMatch: percent(matchWeightedMs, matchMeasuredMs),
+        steadiness: percent(recognizedMs * 100, trackedMs),
+        averageVisibility: percent(visibilityWeightedMs, trackedMs),
+        corrections: attempts.reduce((total, hold) => total + hold.corrections, 0),
+      }
+    })
+    return {
+      version: 1,
+      id: sessionIdRef.current,
+      completedAt: new Date().toISOString(),
+      durationMs: Math.max(0, Math.round(now - sessionStartedAtRef.current)),
+      completed: outcome === 'completed',
+      holds,
+      poses,
+    }
+  }
+
+  useEffect(() => {
+    postSessionMessage({ version: 1, type: 'session.ready', moduleId: 'guided-movement-standing-v1' })
+  }, [])
 
   useEffect(() => {
     let disposed = false
@@ -659,13 +799,18 @@ function App() {
 
   useEffect(() => {
     function emit(type: string, detail: string, now: number, deviation?: Deviation) {
-      const event: PoseEvent = {
+      const event: DisplayEvent = {
         id: ++eventIdRef.current,
         type,
         detail,
         atMs: Math.max(0, now - sessionStartedAtRef.current),
       }
       setEvents((current) => [event, ...current].slice(0, 16))
+      if (type === 'routine_step_completed') completedHoldsRef.current += 1
+      if (type === 'practitioner_missing' || type === 'pose_exited') interruptionsRef.current += 1
+      if (type === 'deviation_started' && activeHoldRef.current) activeHoldRef.current.corrections += 1
+      if ((type === 'practitioner_missing' || type === 'pose_exited') && activeHoldRef.current) activeHoldRef.current.interruptions += 1
+      recordPoseEvent(type, now, deviation)
       publishCoachEvent(type, detail, now, deviation)
     }
 
@@ -951,19 +1096,20 @@ function App() {
         }))
     }
 
-    function tickRoutine(now: number) {
+    function tickRoutine(now: number, visibility: number, matchPercentage: number | null) {
       const currentRoutine = routineRef.current
       if (currentRoutine.phase !== 'running' || sessionStateRef.current !== 'active') return
       const target = ROUTINE_STEPS[currentRoutine.stepIndex]
+      const elapsed = Math.min(250, Math.max(0, now - currentRoutine.lastTickAt))
+      currentRoutine.lastTickAt = now
+      recordHoldObservation(elapsed, visibility, stablePoseRef.current === target.pose, matchPercentage)
       if (stablePoseRef.current !== target.pose) {
-        currentRoutine.lastTickAt = now
         return
       }
-      const elapsed = Math.min(250, Math.max(0, now - currentRoutine.lastTickAt))
       currentRoutine.holdMs = Math.min(routineTargetHoldMs(currentRoutine), currentRoutine.holdMs + elapsed)
-      currentRoutine.lastTickAt = now
       if (currentRoutine.holdMs >= routineTargetHoldMs(currentRoutine)) {
         emit('routine_step_completed', `${formatPose(target.pose)} recognition hold completed.`, now)
+        finishCurrentHold(currentRoutine.holdMs)
         currentRoutine.stepIndex += 1
         currentRoutine.holdMs = 0
         currentRoutine.extraHoldMs = 0
@@ -976,6 +1122,7 @@ function App() {
             currentRoutine.phase = 'idle'
             transition('ended')
             emit('routine_completed', 'Two guided rounds completed.', now)
+            publishSessionResult('completed', now)
           } else {
             currentRoutine.stepIndex = 0
             currentRoutine.round += 1
@@ -983,6 +1130,7 @@ function App() {
           }
         }
         if (currentRoutine.phase === 'running') publishCoachContext('routine_transition', now)
+        if (currentRoutine.phase === 'running') beginCurrentHold()
       }
     }
 
@@ -999,6 +1147,7 @@ function App() {
         ) {
           transition('active')
           routineRef.current.lastTickAt = now
+          beginCurrentHold()
           emit(current === 'practitioner_missing' ? 'practitioner_returned' : 'practitioner_detected', 'Full body is visible. Pose profiling is active.', now)
         }
       } else {
@@ -1013,6 +1162,8 @@ function App() {
           routineRef.current.phase = 'idle'
           publishRoutine()
           emit('session_ended', 'Practitioner remained out of frame for 30 seconds.', now)
+          finishCurrentHold(routineRef.current.holdMs)
+          publishSessionResult('ended', now)
           realtimeClientRef.current?.close()
           realtimeClientRef.current = null
         }
@@ -1026,7 +1177,7 @@ function App() {
       updatePoseIdentity(observation, now)
       const profilePose = ROUTINE_STEPS[routineRef.current.stepIndex].pose
       const deviations = updateDeviations(profilePose, nextFeatures, now)
-      tickRoutine(now)
+      tickRoutine(now, visibility, profileMatch(profilePose, nextFeatures))
       publishAdaptiveCoachContext(now)
 
       if (now - lastDisplayUpdateRef.current >= 150) {
@@ -1207,6 +1358,7 @@ function App() {
       if (current.extensionCount > 0 && !confirmed) return { accepted: false, error: 'confirmation_required' }
       current.extraHoldMs += 5_000
       current.extensionCount += 1
+      if (activeHoldRef.current) activeHoldRef.current.targetMs = routineTargetHoldMs(current)
       setRoutine(({ phase, stepIndex, round, holdMs }) => ({
         phase,
         stepIndex,
@@ -1218,6 +1370,7 @@ function App() {
       return { accepted: true, added_seconds: 5, total_extensions: current.extensionCount }
     }
     if (call.name === 'repeat_pose') {
+      finishCurrentHold(current.holdMs)
       current.holdMs = 0
       current.extraHoldMs = 0
       current.extensionCount = 0
@@ -1225,6 +1378,7 @@ function App() {
       current.lastTickAt = now
       lastCoachMilestoneRef.current = 0
       targetChangedAtRef.current = now
+      beginCurrentHold()
       setRoutine({
         phase: current.phase,
         stepIndex: current.stepIndex,
@@ -1240,7 +1394,19 @@ function App() {
 
   function startSession() {
     const now = performance.now()
+    const startedAt = new Date().toISOString()
+    const sessionId = `guided-movement-${Date.now()}`
     sessionStartedAtRef.current = now
+    sessionStartedIsoRef.current = startedAt
+    sessionIdRef.current = sessionId
+    sessionResultSentRef.current = false
+    eventIdRef.current = 0
+    completedHoldsRef.current = 0
+    interruptionsRef.current = 0
+    activeHoldRef.current = null
+    holdsRef.current = []
+    poseEventsRef.current = []
+    postSessionMessage({ version: 1, type: 'session.started', sessionId, startedAt })
     bodyVisibleSinceRef.current = 0
     bodyMissingSinceRef.current = 0
     previousLandmarksRef.current = null
@@ -1277,6 +1443,33 @@ function App() {
     setEvents((current) => [{ id: ++eventIdRef.current, type: 'session_ended', detail: reason, atMs: Math.max(0, now - sessionStartedAtRef.current) }, ...current])
     realtimeClientRef.current?.close()
     realtimeClientRef.current = null
+    finishCurrentHold(routineRef.current.holdMs)
+    publishSessionResult('ended', now)
+  }
+
+  function publishSessionResult(outcome: 'completed' | 'ended' | 'cancelled', now: number) {
+    if (sessionResultSentRef.current || !sessionIdRef.current) return
+    sessionResultSentRef.current = true
+    const current = routineRef.current
+    finishCurrentHold(current.holdMs)
+    postSessionMessage({
+      version: 1,
+      type: 'session.ended',
+      result: {
+        version: 1,
+        id: sessionIdRef.current,
+        moduleId: 'guided-movement-standing-v1',
+        moduleTitle: 'Standing practice',
+        startedAt: sessionStartedIsoRef.current,
+        completedAt: new Date().toISOString(),
+        durationMs: Math.max(0, Math.round(now - sessionStartedAtRef.current)),
+        outcome,
+        progress: { round: current.round, step: current.stepIndex + 1, totalRounds: 2, totalSteps: ROUTINE_STEPS.length },
+        analysis: { eventCount: eventIdRef.current, completedHolds: completedHoldsRef.current, interruptions: interruptionsRef.current },
+        summary: sessionSummary(outcome, now),
+        events: poseEventsRef.current,
+      },
+    })
   }
 
   function togglePause() {
@@ -1299,12 +1492,14 @@ function App() {
     if (current.phase === 'idle') return
     const skipped = ROUTINE_STEPS[current.stepIndex]
     const now = performance.now()
-    const emittedEvents: PoseEvent[] = [{
+    const emittedEvents: DisplayEvent[] = [{
       id: ++eventIdRef.current,
       type: 'routine_step_skipped',
       detail: detail ?? `${formatPose(skipped.pose)} skipped.`,
       atMs: Math.max(0, now - sessionStartedAtRef.current),
     }]
+
+    finishCurrentHold(current.holdMs)
 
     if (current.stepIndex === ROUTINE_STEPS.length - 1) {
       if (current.round >= 2) {
@@ -1313,6 +1508,7 @@ function App() {
         setSessionState('ended')
         realtimeClientRef.current?.close()
         realtimeClientRef.current = null
+        publishSessionResult('completed', now)
         emittedEvents.unshift({
           id: ++eventIdRef.current,
           type: 'routine_completed',
@@ -1339,6 +1535,7 @@ function App() {
     targetChangedAtRef.current = now
     current.lastTickAt = now
     setRoutine({ phase: current.phase, stepIndex: current.stepIndex, round: current.round, holdMs: 0, extraHoldMs: 0, extensionCount: 0 })
+    if (current.phase === 'running') beginCurrentHold()
     setEvents((events) => [...emittedEvents, ...events].slice(0, 16))
   }
 

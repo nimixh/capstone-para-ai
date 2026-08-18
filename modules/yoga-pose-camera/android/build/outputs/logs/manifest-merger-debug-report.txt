@@ -1,0 +1,20 @@
+-- Merging decision tree log ---
+manifest
+ADDED from /tmp/opencode/capstone-react-native-recovery/modules/yoga-pose-camera/android/src/main/AndroidManifest.xml:1:1-3:12
+INJECTED from /tmp/opencode/capstone-react-native-recovery/modules/yoga-pose-camera/android/src/main/AndroidManifest.xml:1:1-3:12
+	package
+		INJECTED from /tmp/opencode/capstone-react-native-recovery/modules/yoga-pose-camera/android/src/main/AndroidManifest.xml
+	xmlns:android
+		ADDED from /tmp/opencode/capstone-react-native-recovery/modules/yoga-pose-camera/android/src/main/AndroidManifest.xml:1:11-69
+uses-permission#android.permission.CAMERA
+ADDED from /tmp/opencode/capstone-react-native-recovery/modules/yoga-pose-camera/android/src/main/AndroidManifest.xml:2:3-63
+	android:name
+		ADDED from /tmp/opencode/capstone-react-native-recovery/modules/yoga-pose-camera/android/src/main/AndroidManifest.xml:2:20-60
+uses-sdk
+INJECTED from /tmp/opencode/capstone-react-native-recovery/modules/yoga-pose-camera/android/src/main/AndroidManifest.xml reason: use-sdk injection requested
+INJECTED from /tmp/opencode/capstone-react-native-recovery/modules/yoga-pose-camera/android/src/main/AndroidManifest.xml
+INJECTED from /tmp/opencode/capstone-react-native-recovery/modules/yoga-pose-camera/android/src/main/AndroidManifest.xml
+	android:targetSdkVersion
+		INJECTED from /tmp/opencode/capstone-react-native-recovery/modules/yoga-pose-camera/android/src/main/AndroidManifest.xml
+	android:minSdkVersion
+		INJECTED from /tmp/opencode/capstone-react-native-recovery/modules/yoga-pose-camera/android/src/main/AndroidManifest.xml
