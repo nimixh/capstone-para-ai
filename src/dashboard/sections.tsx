@@ -2,8 +2,10 @@ import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import type { DashboardData } from '../db/records'
+import type { SourceSyncStatus } from '../db/records'
 import type { Activity, NutritionEntry } from '../domain/health'
 import { dailySeries, nutritionTotalForDay, startOfDay } from '../domain/health'
+import type { HealthConnectProbe, HealthConnectSyncResult } from '../healthConnect'
 import { MacroBar, ProgressRings, RouteTrace } from './charts'
 import { AnimatedCard, BrandChip, CountUp, InsightCard, SectionTitle } from './components'
 import { Chevron, GmailLogo, Icon } from './icons'
@@ -78,6 +80,7 @@ export function MealRow({ entry, last = false }: { entry: NutritionEntry; last?:
         <Text style={styles.foodName} numberOfLines={1}>{entry.name}{entry.items.length > 1 ? ` +${entry.items.length - 1} more` : ''}</Text>
         <Text style={styles.foodMeta} numberOfLines={1}>{entry.restaurant ?? 'Logged meal'}{entry.items.length > 1 ? `  ·  ${entry.items.length} items` : ''}{entry.confidence < 0.9 ? '  ·  ~estimate' : ''}</Text>
       </View>
+      {entry.status === 'pending' ? <View testID={`meal-review-${entry.id}`} style={styles.reviewBadge}><Text style={styles.reviewBadgeText}>Review</Text></View> : null}
       <Text style={styles.foodKcal}>{entry.calories} <Text style={styles.foodKcalUnit}>kcal</Text></Text>
       <Chevron size={16} />
     </Pressable>
@@ -173,21 +176,53 @@ export function CoachCard() {
   )
 }
 
-export function DevTools({ onReseed, onClear, azureConfig, onSaveAzureConfig }: {
-  onReseed: () => void
+export function DevTools({ onClearSeed, onClear, onProbeHealthConnect, onSyncHealthConnect, healthConnectStatus, azureConfig, onSaveAzureConfig }: {
+  onClearSeed: () => void
   onClear: () => void
+  onProbeHealthConnect: () => Promise<HealthConnectProbe>
+  onSyncHealthConnect: () => Promise<HealthConnectSyncResult>
+  healthConnectStatus: SourceSyncStatus | null
   azureConfig?: AzureConfig
   onSaveAzureConfig?: (config: AzureConfig) => void
 }) {
   const [endpoint, setEndpoint] = useState(azureConfig?.endpoint ?? '')
   const [apiKey, setApiKey] = useState(azureConfig?.apiKey ?? '')
   const [model, setModel] = useState(azureConfig?.model ?? '')
+  const [probe, setProbe] = useState<HealthConnectProbe | null>(null)
+  const [sync, setSync] = useState<HealthConnectSyncResult | null>(null)
+  const [healthError, setHealthError] = useState<string | null>(null)
+  const [healthLoading, setHealthLoading] = useState(false)
+
+  const runHealthAction = async (action: () => Promise<HealthConnectProbe | HealthConnectSyncResult>, target: 'probe' | 'sync') => {
+    setHealthLoading(true)
+    setHealthError(null)
+    try {
+      const result = await action()
+      if (target === 'probe') setProbe(result as HealthConnectProbe)
+      else setSync(result as HealthConnectSyncResult)
+    } catch (error) {
+      setHealthError(error instanceof Error ? error.message : 'Health Connect could not complete the request.')
+    } finally {
+      setHealthLoading(false)
+    }
+  }
   return (
     <View>
       <SectionTitle title="Demo tools" />
       <View style={styles.devRow}>
-        <Pressable accessibilityRole="button" testID="reseed-data" onPress={onReseed} style={styles.devButton}><Text style={styles.devButtonText}>Reseed demo data</Text></Pressable>
+        <Pressable accessibilityRole="button" testID="clear-seed-data" onPress={onClearSeed} style={styles.devButton}><Text style={styles.devButtonText}>Clear seed data</Text></Pressable>
         <Pressable accessibilityRole="button" testID="clear-data" onPress={onClear} style={styles.devButton}><Text style={styles.devButtonText}>Clear all</Text></Pressable>
+      </View>
+      <View style={styles.healthTools}>
+        <Text style={styles.azureLabel}>Health Connect</Text>
+        <View style={styles.devRow}>
+          <Pressable accessibilityRole="button" testID="probe-health-connect" disabled={healthLoading} onPress={() => void runHealthAction(onProbeHealthConnect, 'probe')} style={styles.devButton}><Text style={styles.devButtonText}>Probe Health Connect</Text></Pressable>
+          <Pressable accessibilityRole="button" testID="sync-health-connect" disabled={healthLoading} onPress={() => void runHealthAction(onSyncHealthConnect, 'sync')} style={styles.devButton}><Text style={styles.devButtonText}>{healthLoading ? 'Working…' : 'Sync Health Connect'}</Text></Pressable>
+        </View>
+        {healthConnectStatus?.lastSyncAt ? <Text style={styles.devNote}>Last sync: {new Date(healthConnectStatus.lastSyncAt).toLocaleString()} · Stored: {healthConnectStatus.activityRows} activities, {healthConnectStatus.sampleRows} samples</Text> : <Text style={styles.devNote}>No Health Connect sync yet.</Text>}
+        {sync ? <Text style={styles.healthReport}>Imported this sync: {sync.activities} activities, {sync.samples} samples.</Text> : null}
+        {probe ? <View style={styles.probeReport}>{probe.rows.map((row) => <Text key={row.label} style={styles.healthReport}>{row.label}: {row.unavailable ? 'permission not granted' : `${row.count} · ${row.dateRange ? `${dateLabel(row.dateRange.start)} – ${dateLabel(row.dateRange.end)}` : 'no records'}${row.routePoints !== undefined ? ` · ${row.routePoints} GPS points` : ''}`}</Text>)}</View> : null}
+        {healthError ? <Text style={styles.healthError}>{healthError}</Text> : null}
       </View>
       {azureConfig && onSaveAzureConfig ? (
         <View style={styles.azureFields}>
@@ -220,6 +255,8 @@ const styles = StyleSheet.create({
   foodInfo: { flex: 1, marginLeft: 12, paddingRight: 10 },
   foodName: { color: colors.text, fontSize: 15, fontWeight: '600' },
   foodMeta: { marginTop: 3, color: colors.textDim, fontSize: 12 },
+  reviewBadge: { borderWidth: 1, borderColor: colors.orange, borderRadius: 999, marginRight: 8, paddingHorizontal: 7, paddingVertical: 3 },
+  reviewBadgeText: { color: colors.orange, fontSize: 10, fontWeight: '800' },
   foodKcal: { color: colors.green, fontSize: 17, fontWeight: '700' },
   foodKcalUnit: { fontSize: 11, fontWeight: '500', color: colors.textDim },
   macros: { marginTop: 14, paddingTop: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
@@ -248,6 +285,10 @@ const styles = StyleSheet.create({
   devRow: { flexDirection: 'row', gap: 10 },
   devButton: { flex: 1, borderWidth: 1, borderColor: colors.border, borderRadius: radii.button, paddingVertical: 12, alignItems: 'center' },
   devButtonText: { color: '#d5d5da', fontSize: 13, fontWeight: '600' },
+  healthTools: { marginTop: 16, gap: 8 },
+  probeReport: { gap: 3 },
+  healthReport: { color: colors.textDim, fontSize: 11, lineHeight: 16 },
+  healthError: { color: '#ff8c8c', fontSize: 11, lineHeight: 16 },
   azureFields: { marginTop: 16, gap: 8 },
   azureLabel: { color: colors.textDim, fontSize: 12, fontWeight: '700' },
   azureInput: { borderWidth: 1, borderColor: colors.border, borderRadius: radii.button, color: colors.text, backgroundColor: colors.cardAlt, fontSize: 12, paddingHorizontal: 12, paddingVertical: 10 },

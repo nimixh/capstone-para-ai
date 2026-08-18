@@ -5,6 +5,12 @@ import type { RoutePoint } from '../domain/health'
 import { colors, radii } from './theme'
 
 type MapPoint = { latitude: number; longitude: number }
+type RoutePointWithCoordinates = RoutePoint & {
+  lat?: unknown
+  lng?: unknown
+  latitude?: unknown
+  longitude?: unknown
+}
 
 type RouteMapProps = {
   route: RoutePoint[]
@@ -20,13 +26,35 @@ const SEEDED_ROUTE_LONGITUDE_SPAN = 0.032
 
 const routeMapUri = Image.resolveAssetSource(require('../../assets/map/route-map.html')).uri
 
+function isValidMapPoint(point: { latitude: unknown; longitude: unknown }): point is MapPoint {
+  return typeof point.latitude === 'number'
+    && typeof point.longitude === 'number'
+    && Number.isFinite(point.latitude)
+    && Number.isFinite(point.longitude)
+    && point.latitude >= -90
+    && point.latitude <= 90
+    && point.longitude >= -180
+    && point.longitude <= 180
+}
+
 function toMapPoints(route: RoutePoint[]): MapPoint[] {
   return route
-    .filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y))
-    .map((point) => ({
-      latitude: SEEDED_ROUTE_CENTER.latitude + (0.5 - point.y) * SEEDED_ROUTE_LATITUDE_SPAN,
-      longitude: SEEDED_ROUTE_CENTER.longitude + (point.x - 0.5) * SEEDED_ROUTE_LONGITUDE_SPAN,
-    }))
+    .flatMap((point) => {
+      const coordinates = point as RoutePointWithCoordinates
+      const directCoordinates = [
+        { latitude: coordinates.lat, longitude: coordinates.lng },
+        { latitude: coordinates.latitude, longitude: coordinates.longitude },
+      ]
+      const capturedPoint = directCoordinates.find(isValidMapPoint)
+
+      if (capturedPoint) return [capturedPoint]
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return []
+
+      return [{
+        latitude: SEEDED_ROUTE_CENTER.latitude + (0.5 - point.y) * SEEDED_ROUTE_LATITUDE_SPAN,
+        longitude: SEEDED_ROUTE_CENTER.longitude + (point.x - 0.5) * SEEDED_ROUTE_LONGITUDE_SPAN,
+      }]
+    })
 }
 
 export function RouteMap({ route, onError }: RouteMapProps) {
@@ -56,7 +84,6 @@ export function RouteMap({ route, onError }: RouteMapProps) {
       <WebView
         ref={webView}
         accessibilityLabel="Route map"
-        pointerEvents="none"
         source={{ uri: routeMapUri }}
         originWhitelist={['*']}
         injectedJavaScript={injectedRoute}
@@ -86,6 +113,13 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderRadius: radii.card,
     backgroundColor: colors.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    elevation: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.28,
+    shadowRadius: 12,
   },
   webView: { flex: 1, backgroundColor: colors.card },
   loading: { flex: 1, backgroundColor: colors.card },

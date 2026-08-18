@@ -2,9 +2,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useCallback, useState } from 'react'
 import { SESSION_HISTORY_KEY as SESSION_RESULT_HISTORY_KEY, parseDashboardHistory, type SessionResult } from '../../shared/sessionProtocol'
 import { getDb } from '../db/database'
-import { clearAllData, clearSeedData, hasAnyData, importLegacySessions, insertSeedData, loadDashboard, type DashboardData } from '../db/records'
-import { generateSeedData } from '../domain/health'
+import { clearAllData, clearSeedData, getSourceSyncStatus, importLegacySessions, loadDashboard, type DashboardData, type SourceSyncStatus } from '../db/records'
 import { SESSION_HISTORY_KEY as SESSION_SUMMARY_HISTORY_KEY, parseSessionHistory, type SessionSummary } from '../domain/sessionStats'
+import { probeHealthConnect, syncHealthConnect, type HealthConnectProbe, type HealthConnectSyncResult } from '../healthConnect'
 
 const LEGACY_IMPORT_KEY = 'capstone-legacy-import-v2'
 export const DASHBOARD_DAYS = 14
@@ -39,6 +39,7 @@ function legacySummaryToResult(summary: SessionSummary): SessionResult {
 
 export function useDashboard() {
   const [data, setData] = useState<DashboardData | null>(null)
+  const [healthConnectStatus, setHealthConnectStatus] = useState<SourceSyncStatus | null>(null)
 
   const reload = useCallback(async () => {
     const db = await getDb()
@@ -51,22 +52,51 @@ export function useDashboard() {
       await importLegacySessions(db, [...legacyResults, ...legacySummaries.map(legacySummaryToResult)])
       await AsyncStorage.setItem(LEGACY_IMPORT_KEY, '1')
     }
-    if (!(await hasAnyData(db))) await insertSeedData(db, generateSeedData(Date.now()))
-    setData(await loadDashboard(db, Date.now(), DASHBOARD_DAYS))
+    const [dashboard, status] = await Promise.all([
+      loadDashboard(db, Date.now(), DASHBOARD_DAYS),
+      getSourceSyncStatus(db, 'health_connect'),
+    ])
+    setData(dashboard)
+    setHealthConnectStatus(status)
   }, [])
 
-  const reseed = useCallback(async () => {
+  const clearSeed = useCallback(async () => {
     const db = await getDb()
     await clearSeedData(db)
-    await insertSeedData(db, generateSeedData(Date.now()))
-    setData(await loadDashboard(db, Date.now(), DASHBOARD_DAYS))
+    const [dashboard, status] = await Promise.all([
+      loadDashboard(db, Date.now(), DASHBOARD_DAYS),
+      getSourceSyncStatus(db, 'health_connect'),
+    ])
+    setData(dashboard)
+    setHealthConnectStatus(status)
   }, [])
 
   const clear = useCallback(async () => {
     const db = await getDb()
     await clearAllData(db)
-    setData(await loadDashboard(db, Date.now(), DASHBOARD_DAYS))
+    const [dashboard, status] = await Promise.all([
+      loadDashboard(db, Date.now(), DASHBOARD_DAYS),
+      getSourceSyncStatus(db, 'health_connect'),
+    ])
+    setData(dashboard)
+    setHealthConnectStatus(status)
   }, [])
 
-  return { data, reload, reseed, clear }
+  const probe = useCallback(async (): Promise<HealthConnectProbe> => probeHealthConnect(), [])
+
+  const sync = useCallback(async (): Promise<HealthConnectSyncResult> => {
+    const db = await getDb()
+    const result = await syncHealthConnect(db)
+    // This is idempotent; the first successful real import removes any older demo rows.
+    await clearSeedData(db)
+    const [dashboard, status] = await Promise.all([
+      loadDashboard(db, Date.now(), DASHBOARD_DAYS),
+      getSourceSyncStatus(db, 'health_connect'),
+    ])
+    setData(dashboard)
+    setHealthConnectStatus(status)
+    return result
+  }, [])
+
+  return { data, reload, clear, clearSeed, probeHealthConnect: probe, syncHealthConnect: sync, healthConnectStatus }
 }

@@ -1,9 +1,10 @@
 export const DAY_MS = 86_400_000
 
-export type ActivityType = 'walk' | 'run' | 'hike' | 'yoga' | 'sleep'
+export type ActivityType = 'walk' | 'run' | 'hike' | 'yoga' | 'sleep' | 'exercise'
 export type HealthSource = 'seed' | 'manual' | 'health_connect' | 'gmail' | 'photo' | 'gps' | 'yoga-webview'
 export type ActivitySource = HealthSource
-export type RoutePoint = { x: number; y: number }
+/** `x`/`y` support normalized demo traces; GPS imports also retain true coordinates. */
+export type RoutePoint = { x: number; y: number; lat?: number; lng?: number }
 export type Activity = {
   id: string
   type: ActivityType
@@ -21,7 +22,7 @@ export type Activity = {
   duplicateOf: string | null
 }
 
-export type MetricType = 'steps' | 'active_energy' | 'resting_heart_rate'
+export type MetricType = 'steps' | 'active_energy' | 'resting_heart_rate' | 'heart_rate' | 'distance'
 export type MetricSample = {
   id: string
   type: MetricType
@@ -34,8 +35,8 @@ export type MetricSample = {
 }
 
 export type NutritionSource = HealthSource
-/** One food item inside a meal/order. Macros are tracked at entry level; items carry name + kcal. */
-export type NutritionItem = { name: string; calories: number }
+/** One food item inside a meal/order. Macros are tracked at entry level; items carry name, kcal, and an optional estimate confidence. */
+export type NutritionItem = { name: string; calories: number; confidence?: number }
 export type NutritionEntry = {
   id: string
   occurredAt: number
@@ -74,6 +75,8 @@ export const METRIC_UNITS: Record<MetricType, string> = {
   steps: 'steps',
   active_energy: 'kcal',
   resting_heart_rate: 'bpm',
+  heart_rate: 'bpm',
+  distance: 'm',
 }
 
 export function startOfDay(ts: number): number {

@@ -2,6 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite'
 import { resultToActivityMeta, type SessionResult } from '../../shared/sessionProtocol'
 import type { Activity, Insight, MetricSample, NutritionEntry, RoutePoint, SeedData } from '../domain/health'
 import { DAY_MS, dailySeries, nutritionTotalForDay, sleepFromActivities, startOfDay } from '../domain/health'
+import { findDuplicateActivity, resolveDuplicateSurvivor } from '../domain/dedupe'
 
 type ActivityRow = {
   id: string; type: string; title: string; started_at: number; duration_s: number
@@ -208,6 +209,59 @@ export async function insertActivity(db: SQLiteDatabase, activity: Activity): Pr
   )
 }
 
+type HealthConnectMetric = Omit<MetricSample, 'id'> & { source: 'health_connect'; externalId: string }
+type HealthConnectActivity = Omit<Activity, 'id' | 'duplicateOf'> & { source: 'health_connect'; externalId: string }
+
+/** Upsert a Health Connect sample by its stable native record identifier. */
+export async function upsertHealthConnectMetric(db: SQLiteDatabase, sample: HealthConnectMetric): Promise<void> {
+  const existing = await db.getFirstAsync<{ id: string }>(
+    'SELECT id FROM metric_samples WHERE source = ? AND external_id = ?',
+    sample.source, sample.externalId,
+  )
+  if (existing) {
+    await db.runAsync(
+      'UPDATE metric_samples SET type = ?, value = ?, unit = ?, recorded_at = ?, meta_json = ? WHERE id = ?',
+      sample.type, sample.value, sample.unit, sample.recordedAt, sample.meta ? JSON.stringify(sample.meta) : null, existing.id,
+    )
+    return
+  }
+  await db.runAsync(
+    'INSERT INTO metric_samples (id, type, value, unit, recorded_at, source, external_id, meta_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    recordId('metric'), sample.type, sample.value, sample.unit, sample.recordedAt, sample.source, sample.externalId, sample.meta ? JSON.stringify(sample.meta) : null,
+  )
+}
+
+/** Upsert an imported activity and mark overlapping lower-priority activities as duplicates. */
+export async function upsertHealthConnectActivity(db: SQLiteDatabase, activity: HealthConnectActivity): Promise<void> {
+  const existing = await db.getFirstAsync<ActivityRow>(
+    'SELECT * FROM activities WHERE source = ? AND external_id = ?',
+    activity.source, activity.externalId,
+  )
+  const candidate: Activity = {
+    ...activity,
+    id: existing?.id ?? recordId('activity'),
+    duplicateOf: existing?.duplicate_of ?? null,
+  }
+
+  if (!existing) {
+    const overlapRows = await db.getAllAsync<ActivityRow>(
+      'SELECT * FROM activities WHERE started_at BETWEEN ? AND ?',
+      candidate.startedAt - 10 * 60 * 1_000,
+      candidate.startedAt + 10 * 60 * 1_000,
+    )
+    const duplicate = findDuplicateActivity(candidate, overlapRows.map(toActivity))
+    if (duplicate) {
+      const survivor = resolveDuplicateSurvivor(candidate, duplicate)
+      if (survivor.id === candidate.id) {
+        await db.runAsync('UPDATE activities SET duplicate_of = ? WHERE id = ?', candidate.id, duplicate.id)
+      } else {
+        candidate.duplicateOf = duplicate.id
+      }
+    }
+  }
+  await insertActivity(db, candidate)
+}
+
 export async function insertManualActivity(db: SQLiteDatabase, activity: Omit<Activity, 'id' | 'source' | 'externalId' | 'duplicateOf'> & { id?: string }): Promise<Activity> {
   const record: Activity = { ...activity, id: activity.id ?? recordId('activity'), source: 'manual', externalId: null, duplicateOf: null }
   await insertActivity(db, record)
@@ -261,12 +315,13 @@ export async function hasAnyData(db: SQLiteDatabase): Promise<boolean> {
 }
 
 export async function clearAllData(db: SQLiteDatabase): Promise<void> {
-  await db.execAsync('DELETE FROM activities; DELETE FROM metric_samples; DELETE FROM nutrition_entries; DELETE FROM insights;')
+  await db.execAsync('DELETE FROM activities; DELETE FROM metric_samples; DELETE FROM nutrition_entries; DELETE FROM insights; DELETE FROM sync_state;')
 }
 
 /** Remove only demo records, preserving entries imported or created by the user. */
 export async function clearSeedData(db: SQLiteDatabase): Promise<void> {
-  await db.execAsync("DELETE FROM activities WHERE source = 'seed'; DELETE FROM metric_samples WHERE source = 'seed'; DELETE FROM nutrition_entries WHERE source = 'seed';")
+  // Insights predate source tracking and are currently generated only by the seed fixture.
+  await db.execAsync("DELETE FROM activities WHERE source = 'seed'; DELETE FROM metric_samples WHERE source = 'seed'; DELETE FROM nutrition_entries WHERE source = 'seed'; DELETE FROM insights;")
 }
 
 export async function getUserGoals(db: SQLiteDatabase): Promise<Record<string, number>> {
@@ -292,6 +347,17 @@ export async function getSyncCursor(db: SQLiteDatabase, source: string): Promise
 
 export async function setSyncCursor(db: SQLiteDatabase, source: string, cursor: string | null): Promise<void> {
   await db.runAsync('INSERT OR REPLACE INTO sync_state (source, cursor, updated_at) VALUES (?, ?, ?)', source, cursor, Date.now())
+}
+
+export type SourceSyncStatus = { lastSyncAt: number | null; activityRows: number; sampleRows: number }
+
+export async function getSourceSyncStatus(db: SQLiteDatabase, source: string): Promise<SourceSyncStatus> {
+  const [cursor, activities, samples] = await Promise.all([
+    getSyncCursor(db, source),
+    db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM activities WHERE source = ?', source),
+    db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM metric_samples WHERE source = ?', source),
+  ])
+  return { lastSyncAt: cursor?.updatedAt ?? null, activityRows: activities?.n ?? 0, sampleRows: samples?.n ?? 0 }
 }
 
 export async function listPendingNutrition(db: SQLiteDatabase): Promise<NutritionEntry[]> {
