@@ -1,0 +1,62 @@
+{
+  "name": "yoga-coach-native-prototype",
+  "version": "0.1.0",
+  "private": true,
+  "main": "expo-router/entry",
+  "scripts": {
+    "start": "EXPO_UNSTABLE_MCP_SERVER=1 expo start --dev-client",
+    "android": "expo run:android",
+    "prebuild:android": "expo prebuild --platform android",
+    "web:dev": "npm --prefix web run dev",
+    "web:build": "npm --prefix web run build",
+    "typecheck": "tsc --noEmit",
+    "test:domain": "DOMAIN_TEST_DIST=\"${DOMAIN_TEST_DIST:-.domain-test-dist}\" && rm -rf \"$DOMAIN_TEST_DIST\" && tsc --project tsconfig.domain-tests.json --outDir \"$DOMAIN_TEST_DIST\" && node --test \"$DOMAIN_TEST_DIST\"/test/domain/*.test.js",
+    "doctor": "expo-doctor"
+  },
+  "dependencies": {
+    "@ai-sdk/azure": "^4.0.43",
+    "@ai-sdk/react": "^4.0.69",
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "ai": "^7.0.66",
+    "expo": "~57.0.12",
+    "expo-constants": "~57.0.11",
+    "expo-dev-client": "~57.0.11",
+    "expo-image-manipulator": "^57.0.10",
+    "expo-image-picker": "^57.0.11",
+    "expo-linking": "~57.0.6",
+    "expo-router": "~57.0.13",
+    "expo-sqlite": "~57.0.1",
+    "expo-status-bar": "~57.0.1",
+    "react": "19.2.3",
+    "react-native": "0.86.2",
+    "react-native-gesture-handler": "~2.32.0",
+    "react-native-gifted-chat": "^3.4.0",
+    "react-native-keyboard-controller": "1.21.9",
+    "react-native-reanimated": "4.5.1",
+    "react-native-safe-area-context": "~5.7.0",
+    "react-native-screens": "~4.26.0",
+    "react-native-svg": "15.15.4",
+    "react-native-webrtc": "124.0.8",
+    "react-native-webview": "13.16.1",
+    "react-native-worklets": "0.10.1",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/react": "~19.2.2",
+    "agent-device": "0.20.8",
+    "babel-preset-expo": "~57.0.7",
+    "expo-doctor": "1.20.1",
+    "expo-mcp": "~0.2.1",
+    "typescript": "~6.0.3"
+  },
+  "expo": {
+    "doctor": {
+      "reactNativeDirectoryCheck": {
+        "exclude": [
+          "react-native-webrtc",
+          "yoga-pose-camera"
+        ]
+      }
+    }
+  }
+}

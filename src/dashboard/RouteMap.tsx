@@ -1,0 +1,92 @@
+import { useEffect, useMemo, useRef } from 'react'
+import { Image, StyleSheet, View } from 'react-native'
+import { WebView, type WebViewMessageEvent } from 'react-native-webview'
+import type { RoutePoint } from '../domain/health'
+import { colors, radii } from './theme'
+
+type MapPoint = { latitude: number; longitude: number }
+
+type RouteMapProps = {
+  route: RoutePoint[]
+  onError: () => void
+}
+
+// Seeded routes are normalized x/y traces, not captured GPS coordinates. Place the demo
+// traces in a consistent, street-level area until tracked routes carry GPS coordinates.
+// TODO(#27): replace this fixed transform with real GPS coordinates from route capture.
+const SEEDED_ROUTE_CENTER = { latitude: 12.9716, longitude: 77.5946 }
+const SEEDED_ROUTE_LATITUDE_SPAN = 0.024
+const SEEDED_ROUTE_LONGITUDE_SPAN = 0.032
+
+const routeMapUri = Image.resolveAssetSource(require('../../assets/map/route-map.html')).uri
+
+function toMapPoints(route: RoutePoint[]): MapPoint[] {
+  return route
+    .filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y))
+    .map((point) => ({
+      latitude: SEEDED_ROUTE_CENTER.latitude + (0.5 - point.y) * SEEDED_ROUTE_LATITUDE_SPAN,
+      longitude: SEEDED_ROUTE_CENTER.longitude + (point.x - 0.5) * SEEDED_ROUTE_LONGITUDE_SPAN,
+    }))
+}
+
+export function RouteMap({ route, onError }: RouteMapProps) {
+  const webView = useRef<WebView>(null)
+  const mapRoute = useMemo(() => toMapPoints(route), [route])
+  const routeMessage = useMemo(() => JSON.stringify({ type: 'route', route: mapRoute }), [mapRoute])
+  const injectedRoute = useMemo(() => `window.receiveRoute(${routeMessage}); true;`, [routeMessage])
+
+  const postRoute = () => webView.current?.postMessage(routeMessage)
+
+  useEffect(() => {
+    postRoute()
+  }, [routeMessage])
+
+  const handleMessage = (event: WebViewMessageEvent) => {
+    try {
+      const message = JSON.parse(event.nativeEvent.data) as { type?: string }
+      if (message.type === 'route-map.ready') postRoute()
+      if (message.type === 'route-map.error') onError()
+    } catch {
+      // Messages from this document are optional; malformed messages do not affect the map.
+    }
+  }
+
+  return (
+    <View style={styles.frame}>
+      <WebView
+        ref={webView}
+        accessibilityLabel="Route map"
+        pointerEvents="none"
+        source={{ uri: routeMapUri }}
+        originWhitelist={['*']}
+        injectedJavaScript={injectedRoute}
+        onLoadEnd={postRoute}
+        onMessage={handleMessage}
+        onError={onError}
+        javaScriptEnabled
+        domStorageEnabled
+        cacheEnabled
+        bounces={false}
+        scrollEnabled={false}
+        nestedScrollEnabled={false}
+        overScrollMode="never"
+        setSupportMultipleWindows={false}
+        startInLoadingState
+        renderLoading={() => <View style={styles.loading} />}
+        style={styles.webView}
+      />
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  frame: {
+    height: 220,
+    width: '100%',
+    overflow: 'hidden',
+    borderRadius: radii.card,
+    backgroundColor: colors.card,
+  },
+  webView: { flex: 1, backgroundColor: colors.card },
+  loading: { flex: 1, backgroundColor: colors.card },
+})

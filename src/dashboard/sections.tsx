@@ -1,0 +1,257 @@
+import { useRouter } from 'expo-router'
+import { useState } from 'react'
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import type { DashboardData } from '../db/records'
+import type { Activity, NutritionEntry } from '../domain/health'
+import { dailySeries, nutritionTotalForDay, startOfDay } from '../domain/health'
+import { MacroBar, ProgressRings, RouteTrace } from './charts'
+import { AnimatedCard, BrandChip, CountUp, InsightCard, SectionTitle } from './components'
+import { Chevron, GmailLogo, Icon } from './icons'
+import { colors, radii } from './theme'
+import type { AzureConfig } from '../coach/config'
+
+const INTAKE_TARGET = 2200
+
+export function formatDuration(totalS: number): string {
+  const m = Math.floor(totalS / 60)
+  const s = totalS % 60
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
+export function formatSleep(minutes: number): string {
+  return `${Math.floor(minutes / 60)}h ${Math.round(minutes % 60)}m`
+}
+
+export function dateLabel(ts: number): string {
+  return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+}
+
+type SectionProps = { data: DashboardData; now: number; days: number[] }
+
+export function HeroBalance({ data, now, days }: SectionProps) {
+  const burned = dailySeries(data.samples, 'active_energy', days).at(-1)?.value ?? 0
+  const eaten = nutritionTotalForDay(data.nutrition, startOfDay(now))
+  const steps = dailySeries(data.samples, 'steps', days).at(-1)?.value ?? 0
+  const moveGoal = data.goals.move_kcal ?? 550
+  const stepsGoal = data.goals.steps ?? 10_000
+  return (
+    <AnimatedCard index={0} style={styles.heroCard}>
+      <View style={styles.heroRingsWrap}>
+        <ProgressRings size={184} stroke={13} rings={[
+          { color: colors.orange, progress: burned / moveGoal },
+          { color: colors.green, progress: eaten / INTAKE_TARGET },
+          { color: colors.blue, progress: steps / stepsGoal },
+        ]} />
+      </View>
+      <View style={styles.heroDivider} />
+      <View style={styles.heroStatsRow}>
+        <HeroStat color={colors.orange} label="MOVE" value={Math.round(burned)} unit={`of ${moveGoal} kcal`} />
+        <View style={styles.heroStatSep} />
+        <HeroStat color={colors.green} label="INTAKE" value={eaten} unit="kcal" delay={150} />
+        <View style={styles.heroStatSep} />
+        <HeroStat color={colors.blue} label="STEPS" value={Math.round(steps)} unit={`of ${stepsGoal / 1000}k`} delay={300} />
+      </View>
+    </AnimatedCard>
+  )
+}
+
+function HeroStat({ color, label, value, unit, delay = 0 }: { color: string; label: string; value: number; unit: string; delay?: number }) {
+  return (
+    <View style={styles.heroStat}>
+      <View style={styles.heroLabelRow}>
+        <View style={[styles.heroDot, { backgroundColor: color }]} />
+        <Text style={[styles.heroLabel, { color }]}>{label}</Text>
+      </View>
+      <CountUp value={value} delay={delay} style={styles.heroValue} />
+      <Text style={styles.heroUnit}>{unit}</Text>
+    </View>
+  )
+}
+
+/** Single meal row with real brand logo. Taps into the edit screen. */
+export function MealRow({ entry, last = false }: { entry: NutritionEntry; last?: boolean }) {
+  const router = useRouter()
+  return (
+    <Pressable accessibilityRole="button" testID={`meal-${entry.id}`} onPress={() => router.push(`/meal/${entry.id}`)} style={[styles.foodRow, last && styles.foodRowLast]}>
+      <BrandChip platform={entry.platform} />
+      <View style={styles.foodInfo}>
+        <Text style={styles.foodName} numberOfLines={1}>{entry.name}{entry.items.length > 1 ? ` +${entry.items.length - 1} more` : ''}</Text>
+        <Text style={styles.foodMeta} numberOfLines={1}>{entry.restaurant ?? 'Logged meal'}{entry.items.length > 1 ? `  ·  ${entry.items.length} items` : ''}{entry.confidence < 0.9 ? '  ·  ~estimate' : ''}</Text>
+      </View>
+      <Text style={styles.foodKcal}>{entry.calories} <Text style={styles.foodKcalUnit}>kcal</Text></Text>
+      <Chevron size={16} />
+    </Pressable>
+  )
+}
+
+export function MacroSummary({ entries }: { entries: NutritionEntry[] }) {
+  const totals = entries.reduce((acc, e) => ({ p: acc.p + e.proteinG, c: acc.c + e.carbsG, f: acc.f + e.fatG }), { p: 0, c: 0, f: 0 })
+  const macroTotal = totals.p + totals.c + totals.f
+  if (macroTotal <= 0) return null
+  return (
+    <View style={styles.macros}>
+      <MacroBar label="Protein" grams={totals.p} total={macroTotal} color={colors.blue} />
+      <MacroBar label="Carbs" grams={totals.c} total={macroTotal} color={colors.green} />
+      <MacroBar label="Fat" grams={totals.f} total={macroTotal} color={colors.orange} />
+    </View>
+  )
+}
+
+/** Data-source legend with real product icons. */
+export function SourcePills() {
+  return (
+    <View style={styles.sourceRow}>
+      <View style={styles.sourcePill}><GmailLogo size={13} /><Text style={styles.sourcePillText}>Gmail sync</Text></View>
+      <View style={styles.sourcePill}><Icon name="camera" color={colors.blue} size={14} /><Text style={styles.sourcePillText}>Photo log</Text></View>
+      <View style={styles.sourcePill}><Icon name="pencil" color={colors.orange} size={13} /><Text style={styles.sourcePillText}>Manual</Text></View>
+    </View>
+  )
+}
+
+/** Big full-width trace card for one walk/run. Tappable into the detail screen. */
+export function TraceCard({ activity, index = 0 }: { activity: Activity; index?: number }) {
+  const router = useRouter()
+  return (
+    <Pressable accessibilityRole="button" testID={`exercise-${activity.id}`} onPress={() => router.push(`/activity/${activity.id}`)}>
+      <AnimatedCard index={index} style={styles.traceCard}>
+        {activity.route ? <View style={styles.traceHolder}><RouteTrace route={activity.route} height={132} strokeWidth={3} /></View> : null}
+        <View style={styles.traceMetaRow}>
+          <View style={styles.traceTextCol}>
+            <Text style={styles.traceTitle}>{activity.title}</Text>
+            <Text style={styles.traceMeta}>{dateLabel(activity.startedAt)}{activity.distanceM != null ? ` · ${(activity.distanceM / 1000).toFixed(1)} km` : ''} · {formatDuration(activity.durationS)}</Text>
+          </View>
+          <Text style={styles.tracePoints}>{activity.points}<Text style={styles.tracePointsUnit}> pts</Text></Text>
+        </View>
+      </AnimatedCard>
+    </Pressable>
+  )
+}
+
+/** Compact row for a guided yoga session. */
+export function YogaRow({ activity, index = 0 }: { activity: Activity; index?: number }) {
+  const router = useRouter()
+  return (
+    <Pressable accessibilityRole="button" onPress={() => router.push(`/activity/${activity.id}`)}>
+      <AnimatedCard index={index} style={styles.yogaRow}>
+        <View style={styles.yogaGlyphBox}><Icon name="flame" color={colors.lime} size={20} /></View>
+        <View style={styles.yogaInfo}>
+          <Text style={styles.foodName}>{activity.title}</Text>
+          <Text style={styles.foodMeta}>{dateLabel(activity.startedAt)} · {formatDuration(activity.durationS)}{typeof activity.meta?.outcome === 'string' ? ` · ${activity.meta.outcome}` : ''}</Text>
+        </View>
+        <Chevron />
+      </AnimatedCard>
+    </Pressable>
+  )
+}
+
+export function InsightsPager({ data }: { data: DashboardData }) {
+  if (data.insights.length === 0) return null
+  return (
+    <View>
+      <SectionTitle title="For you" />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} snapToInterval={316} decelerationRate="fast" contentContainerStyle={styles.insightScroll}>
+        {data.insights.map((i) => <InsightCard key={i.id} insight={i} width={304} />)}
+      </ScrollView>
+    </View>
+  )
+}
+
+export function CoachCard() {
+  const router = useRouter()
+  return (
+    <View>
+      <SectionTitle title="Guided coaching" />
+      <Pressable accessibilityRole="button" testID="start-session" onPress={() => router.push('/session')}>
+        <AnimatedCard index={9} style={styles.heroLauncher}>
+          <Text style={styles.heroIndex}>01 / GUIDED MOVEMENT</Text>
+          <Text style={styles.heroTitle}>Standing practice</Text>
+          <Text style={styles.heroDescription}>Camera-guided movement with a realtime voice coach. Results land in your exercise feed.</Text>
+          <View style={styles.startRow}><Text style={styles.startText}>START SESSION</Text><Text style={styles.arrow}>→</Text></View>
+        </AnimatedCard>
+      </Pressable>
+    </View>
+  )
+}
+
+export function DevTools({ onReseed, onClear, azureConfig, onSaveAzureConfig }: {
+  onReseed: () => void
+  onClear: () => void
+  azureConfig?: AzureConfig
+  onSaveAzureConfig?: (config: AzureConfig) => void
+}) {
+  const [endpoint, setEndpoint] = useState(azureConfig?.endpoint ?? '')
+  const [apiKey, setApiKey] = useState(azureConfig?.apiKey ?? '')
+  const [model, setModel] = useState(azureConfig?.model ?? '')
+  return (
+    <View>
+      <SectionTitle title="Demo tools" />
+      <View style={styles.devRow}>
+        <Pressable accessibilityRole="button" testID="reseed-data" onPress={onReseed} style={styles.devButton}><Text style={styles.devButtonText}>Reseed demo data</Text></Pressable>
+        <Pressable accessibilityRole="button" testID="clear-data" onPress={onClear} style={styles.devButton}><Text style={styles.devButtonText}>Clear all</Text></Pressable>
+      </View>
+      {azureConfig && onSaveAzureConfig ? (
+        <View style={styles.azureFields}>
+          <Text style={styles.azureLabel}>Azure deploymentless override</Text>
+          <TextInput value={endpoint} onChangeText={setEndpoint} autoCapitalize="none" autoCorrect={false} placeholder="Azure endpoint" placeholderTextColor={colors.textFaint} style={styles.azureInput} />
+          <TextInput value={apiKey} onChangeText={setApiKey} autoCapitalize="none" autoCorrect={false} placeholder="Azure API key" placeholderTextColor={colors.textFaint} style={styles.azureInput} />
+          <TextInput value={model} onChangeText={setModel} autoCapitalize="none" autoCorrect={false} placeholder="Model name" placeholderTextColor={colors.textFaint} style={styles.azureInput} />
+          <Pressable accessibilityRole="button" onPress={() => onSaveAzureConfig({ endpoint, apiKey, model })} style={styles.azureSave}><Text style={styles.azureSaveText}>Save Azure override</Text></Pressable>
+        </View>
+      ) : null}
+      <Text style={styles.devNote}>Test data only. Real sources (Gmail order scanning, photo food logging, GPS run tracking, Health Connect) plug into the same tables.</Text>
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  heroCard: { marginTop: 18, paddingTop: 26 },
+  heroRingsWrap: { alignItems: 'center', paddingVertical: 4 },
+  heroDivider: { marginTop: 22, height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
+  heroStatsRow: { flexDirection: 'row', paddingTop: 16 },
+  heroStat: { flex: 1, alignItems: 'center' },
+  heroStatSep: { width: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginVertical: 2 },
+  heroLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  heroDot: { width: 6, height: 6, borderRadius: 3 },
+  heroLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 1.4 },
+  heroValue: { marginTop: 6, color: colors.text, fontSize: 22, fontWeight: '700' },
+  heroUnit: { marginTop: 2, color: colors.textDim, fontSize: 11 },
+  foodRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  foodRowLast: { borderBottomWidth: 0 },
+  foodInfo: { flex: 1, marginLeft: 12, paddingRight: 10 },
+  foodName: { color: colors.text, fontSize: 15, fontWeight: '600' },
+  foodMeta: { marginTop: 3, color: colors.textDim, fontSize: 12 },
+  foodKcal: { color: colors.green, fontSize: 17, fontWeight: '700' },
+  foodKcalUnit: { fontSize: 11, fontWeight: '500', color: colors.textDim },
+  macros: { marginTop: 14, paddingTop: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  sourceRow: { flexDirection: 'row', marginTop: 16, gap: 8 },
+  sourcePill: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: colors.border, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: colors.cardAlt },
+  sourcePillText: { color: colors.textDim, fontSize: 11, fontWeight: '600' },
+  traceCard: { marginBottom: 14, paddingTop: 14, paddingHorizontal: 14, paddingBottom: 16 },
+  traceHolder: { paddingBottom: 6 },
+  traceMetaRow: { flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 4, marginTop: 8 },
+  traceTextCol: { flex: 1, paddingRight: 12 },
+  traceTitle: { color: colors.text, fontSize: 20, fontWeight: '700', letterSpacing: -0.2 },
+  traceMeta: { marginTop: 4, color: colors.textDim, fontSize: 13 },
+  tracePoints: { color: colors.orange, fontSize: 20, fontWeight: '800' },
+  tracePointsUnit: { fontSize: 11, fontWeight: '600', color: colors.textDim },
+  yogaRow: { marginBottom: 12, flexDirection: 'row', alignItems: 'center', padding: 14 },
+  yogaGlyphBox: { width: 40, height: 40, borderRadius: 12, backgroundColor: '#101a13', alignItems: 'center', justifyContent: 'center' },
+  yogaInfo: { flex: 1, marginLeft: 14 },
+  insightScroll: { paddingRight: 18 },
+  heroLauncher: { backgroundColor: colors.lime, minHeight: 200, justifyContent: 'space-between', borderWidth: 0 },
+  heroIndex: { color: '#29411d', fontSize: 10, fontWeight: '900', letterSpacing: 1.8 },
+  heroTitle: { marginTop: 22, color: '#09110c', fontSize: 28, fontWeight: '500' },
+  heroDescription: { marginTop: 8, color: '#2d3a30', fontSize: 14, lineHeight: 21 },
+  startRow: { marginTop: 22, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#88b33f', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  startText: { color: '#09110c', fontSize: 12, fontWeight: '900', letterSpacing: 1.5 },
+  arrow: { color: '#09110c', fontSize: 24 },
+  devRow: { flexDirection: 'row', gap: 10 },
+  devButton: { flex: 1, borderWidth: 1, borderColor: colors.border, borderRadius: radii.button, paddingVertical: 12, alignItems: 'center' },
+  devButtonText: { color: '#d5d5da', fontSize: 13, fontWeight: '600' },
+  azureFields: { marginTop: 16, gap: 8 },
+  azureLabel: { color: colors.textDim, fontSize: 12, fontWeight: '700' },
+  azureInput: { borderWidth: 1, borderColor: colors.border, borderRadius: radii.button, color: colors.text, backgroundColor: colors.cardAlt, fontSize: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  azureSave: { alignSelf: 'flex-start', borderRadius: 999, backgroundColor: colors.orange, paddingHorizontal: 13, paddingVertical: 9 },
+  azureSaveText: { color: '#1a1205', fontSize: 12, fontWeight: '800' },
+  devNote: { marginTop: 12, color: colors.textFaint, fontSize: 11, lineHeight: 16 },
+})
