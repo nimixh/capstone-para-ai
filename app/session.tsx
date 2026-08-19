@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, PermissionsAndroid, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Image, PermissionsAndroid, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { WebView, type WebViewMessageEvent } from 'react-native-webview'
 import { parseSessionBridgeMessage, type SessionResult } from '../shared/sessionProtocol'
@@ -8,7 +8,11 @@ import { getDb } from '../src/db/database'
 import { insertSessionResult } from '../src/db/records'
 import { colors } from '../src/dashboard/theme'
 
-const SESSION_URL = process.env.EXPO_PUBLIC_SESSION_WEB_URL ?? 'http://localhost:5173'
+// The yoga coach session engine ships inside the app (web/ built to a single
+// HTML file, served by Metro in dev and embedded in release builds).
+// EXPO_PUBLIC_SESSION_WEB_URL overrides it for live web iteration.
+const BUNDLED_SESSION_URI = Image.resolveAssetSource(require('../assets/session/index.html')).uri
+const SESSION_URL = process.env.EXPO_PUBLIC_SESSION_WEB_URL ?? BUNDLED_SESSION_URI
 
 export default function SessionScreen() {
   const router = useRouter()
@@ -62,7 +66,7 @@ export default function SessionScreen() {
         testID="session-webview"
         source={{ uri: SESSION_URL }}
         onMessage={handleMessage}
-        originWhitelist={['http://*', 'https://*']}
+        originWhitelist={['http://*', 'https://*', 'file://*']}
         mediaPlaybackRequiresUserAction={false}
         allowsInlineMediaPlayback
         javaScriptEnabled

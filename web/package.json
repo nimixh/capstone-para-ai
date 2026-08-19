@@ -18,6 +18,7 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "latest",
     "typescript": "^5.9.3",
-    "vite": "8.2.1"
+    "vite": "8.2.1",
+    "vite-plugin-singlefile": "^2.3.3"
   }
 }
