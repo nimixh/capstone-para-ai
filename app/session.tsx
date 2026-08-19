@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, Image, PermissionsAndroid, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, PermissionsAndroid, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { WebView, type WebViewMessageEvent } from 'react-native-webview'
 import { parseSessionBridgeMessage, type SessionResult } from '../shared/sessionProtocol'
@@ -8,11 +8,14 @@ import { getDb } from '../src/db/database'
 import { insertSessionResult } from '../src/db/records'
 import { colors } from '../src/dashboard/theme'
 
-// The yoga coach session engine ships inside the app (web/ built to a single
-// HTML file, served by Metro in dev and embedded in release builds).
-// EXPO_PUBLIC_SESSION_WEB_URL overrides it for live web iteration.
-const BUNDLED_SESSION_URI = Image.resolveAssetSource(require('../assets/session/index.html')).uri
-const SESSION_URL = process.env.EXPO_PUBLIC_SESSION_WEB_URL ?? BUNDLED_SESSION_URI
+// The yoga coach session engine ships inside the JS bundle (web/ built to a single
+// HTML file, inlined by scripts/build-session-html.mjs). It is loaded as an HTML
+// string with a localhost baseUrl so the WebView origin is a secure context and
+// getUserMedia (camera/mic) works. EXPO_PUBLIC_SESSION_WEB_URL overrides it for
+// live web iteration.
+import { sessionHtml } from '../assets/session/sessionHtml'
+
+const SESSION_URL_OVERRIDE = process.env.EXPO_PUBLIC_SESSION_WEB_URL
 
 export default function SessionScreen() {
   const router = useRouter()
@@ -64,9 +67,9 @@ export default function SessionScreen() {
       ) : null}
       <WebView
         testID="session-webview"
-        source={{ uri: SESSION_URL }}
+        source={SESSION_URL_OVERRIDE ? { uri: SESSION_URL_OVERRIDE } : { html: sessionHtml, baseUrl: 'http://localhost/' }}
         onMessage={handleMessage}
-        originWhitelist={['http://*', 'https://*', 'file://*']}
+        originWhitelist={['http://*', 'https://*']}
         mediaPlaybackRequiresUserAction={false}
         allowsInlineMediaPlayback
         javaScriptEnabled
@@ -74,7 +77,7 @@ export default function SessionScreen() {
         setSupportMultipleWindows={false}
         startInLoadingState
         renderLoading={() => <View style={styles.loader}><ActivityIndicator color={colors.lime} /><Text style={styles.loaderText}>Loading session engine…</Text></View>}
-        renderError={(_, code, description) => <View style={styles.loader}><Text style={styles.errorTitle}>Session could not load</Text><Text style={styles.loaderText}>{description} ({code}){`\n`}{SESSION_URL}</Text></View>}
+        renderError={(_, code, description) => <View style={styles.loader}><Text style={styles.errorTitle}>Session could not load</Text><Text style={styles.loaderText}>{description} ({code})</Text></View>}
         style={styles.webview}
       />
     </SafeAreaView>

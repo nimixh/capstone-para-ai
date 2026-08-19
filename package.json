@@ -9,6 +9,7 @@
     "prebuild:android": "expo prebuild --platform android",
     "web:dev": "npm --prefix web run dev",
     "web:build": "npm --prefix web run build",
+    "build:session": "npm run web:build && node scripts/build-session-html.mjs",
     "typecheck": "tsc --noEmit",
     "test": "npm run test:domain",
     "test:domain": "DOMAIN_TEST_DIST=\"${DOMAIN_TEST_DIST:-.domain-test-dist}\" && rm -rf \"$DOMAIN_TEST_DIST\" && tsc --project tsconfig.domain-tests.json --outDir \"$DOMAIN_TEST_DIST\" && node --test \"$DOMAIN_TEST_DIST\"/test/domain/*.test.js",
