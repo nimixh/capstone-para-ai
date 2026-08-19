@@ -39,8 +39,8 @@ const TARGET_ACQUISITION_GRACE_MS = 6_000
 // Vite env vars remain the fallback for standalone web development.
 type InjectedSessionConfig = { azureResource?: string; azureDeployment?: string; azureApiKey?: string }
 const injectedConfig = (window as unknown as { __YOGA_SESSION_CONFIG__?: InjectedSessionConfig }).__YOGA_SESSION_CONFIG__ ?? {}
-const AZURE_RESOURCE = injectedConfig.azureResource || import.meta.env.VITE_AZURE_OPENAI_RESOURCE || 'outiss-resource'
-const AZURE_DEPLOYMENT = injectedConfig.azureDeployment || import.meta.env.VITE_AZURE_OPENAI_DEPLOYMENT || 'yoga-coach-realtime'
+const AZURE_RESOURCE = injectedConfig.azureResource || import.meta.env.VITE_AZURE_OPENAI_RESOURCE || 'nimishbadgujar1-realtime'
+const AZURE_DEPLOYMENT = injectedConfig.azureDeployment || import.meta.env.VITE_AZURE_OPENAI_DEPLOYMENT || 'gpt-realtime'
 const AZURE_API_KEY = injectedConfig.azureApiKey || import.meta.env.VITE_AZURE_OPENAI_API_KEY || ''
 
 type SessionState =

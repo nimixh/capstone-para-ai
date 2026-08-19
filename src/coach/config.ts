@@ -46,8 +46,8 @@ export type RealtimeConfig = {
 }
 
 export const envRealtimeConfig: RealtimeConfig = {
-  resource: process.env.EXPO_PUBLIC_AZURE_REALTIME_RESOURCE ?? 'outiss-resource',
-  deployment: process.env.EXPO_PUBLIC_AZURE_REALTIME_DEPLOYMENT ?? 'yoga-coach-realtime',
+  resource: process.env.EXPO_PUBLIC_AZURE_REALTIME_RESOURCE ?? 'nimishbadgujar1-realtime',
+  deployment: process.env.EXPO_PUBLIC_AZURE_REALTIME_DEPLOYMENT ?? 'gpt-realtime',
   apiKey: process.env.EXPO_PUBLIC_AZURE_REALTIME_API_KEY ?? process.env.EXPO_PUBLIC_AZURE_OPENAI_API_KEY ?? '',
 }
 
