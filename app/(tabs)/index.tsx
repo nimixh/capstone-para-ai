@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { useChat } from '@ai-sdk/react'
 import type { UIMessage } from 'ai'
 import { createCoachTransport, type CoachUIMessage } from '../../src/coach/agent'
-import { loadAzureConfig, saveAzureConfig, type AzureConfig } from '../../src/coach/config'
+import { loadAzureConfig, loadRealtimeConfig, saveAzureConfig, saveRealtimeConfig, type AzureConfig, type RealtimeConfig } from '../../src/coach/config'
 import { createConversation, listConversations, loadConversationMessages, replaceConversationMessages, type Conversation, type StoredChatMessage } from '../../src/db/records'
 import { getDb } from '../../src/db/database'
 import { lastNDays } from '../../src/domain/health'
@@ -117,16 +117,17 @@ function CoachConversation({ conversation, config, onPersist, onConfigChange }: 
 function EmptyState({ onConfigChange }: { onConfigChange: (config: AzureConfig) => void }) {
   const { data, reload, clear, clearSeed, probeHealthConnect, syncHealthConnect, healthConnectStatus } = useDashboard()
   const [config, setConfig] = useState<AzureConfig | null>(null)
-  useEffect(() => { void loadAzureConfig().then(setConfig) }, [])
+  const [realtimeConfig, setRealtimeConfig] = useState<RealtimeConfig | null>(null)
+  useEffect(() => { void loadAzureConfig().then(setConfig); void loadRealtimeConfig().then(setRealtimeConfig) }, [])
   useFocusEffect(useCallback(() => { void reload() }, [reload]))
-  if (!data || !config) return <LoadingScreen />
+  if (!data || !config || !realtimeConfig) return <LoadingScreen />
   const now = Date.now()
   const days = lastNDays(now, DASHBOARD_DAYS)
   const date = new Date(now).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
   return <>
     <Text style={styles.greeting}>{greeting(now)}.</Text><Text style={styles.greetingSub}>{date} — here is your day at a glance. Ask me anything about it.</Text>
     <HeroBalance data={data} now={now} days={days} />
-    <DevTools onClearSeed={() => void clearSeed()} onClear={() => void clear()} onProbeHealthConnect={probeHealthConnect} onSyncHealthConnect={syncHealthConnect} healthConnectStatus={healthConnectStatus} azureConfig={config} onSaveAzureConfig={(next) => { void saveAzureConfig(next); setConfig(next); onConfigChange(next) }} />
+    <DevTools onClearSeed={() => void clearSeed()} onClear={() => void clear()} onProbeHealthConnect={probeHealthConnect} onSyncHealthConnect={syncHealthConnect} healthConnectStatus={healthConnectStatus} azureConfig={config} onSaveAzureConfig={(next) => { void saveAzureConfig(next); setConfig(next); onConfigChange(next) }} realtimeConfig={realtimeConfig} onSaveRealtimeConfig={(next) => { void saveRealtimeConfig(next); setRealtimeConfig(next) }} />
   </>
 }
 

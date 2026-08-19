@@ -14,6 +14,7 @@ import { colors } from '../src/dashboard/theme'
 // getUserMedia (camera/mic) works. EXPO_PUBLIC_SESSION_WEB_URL overrides it for
 // live web iteration.
 import { sessionHtml } from '../assets/session/sessionHtml'
+import { loadRealtimeConfig } from '../src/coach/config'
 
 const SESSION_URL_OVERRIDE = process.env.EXPO_PUBLIC_SESSION_WEB_URL
 
@@ -21,6 +22,19 @@ export default function SessionScreen() {
   const router = useRouter()
   const [sessionStarted, setSessionStarted] = useState(false)
   const [permissionDenied, setPermissionDenied] = useState(false)
+  const [injectedConfigJs, setInjectedConfigJs] = useState<string | null>(null)
+
+  // Hand the bundled session engine its Azure Realtime credentials before any
+  // page script runs (the engine reads window.__YOGA_SESSION_CONFIG__).
+  useEffect(() => {
+    void loadRealtimeConfig().then((config) => {
+      setInjectedConfigJs(`window.__YOGA_SESSION_CONFIG__=${JSON.stringify({
+        azureResource: config.resource,
+        azureDeployment: config.deployment,
+        azureApiKey: config.apiKey,
+      })};true;`)
+    })
+  }, [])
 
   useEffect(() => {
     void (async () => {
@@ -65,9 +79,13 @@ export default function SessionScreen() {
           <Text style={styles.loaderText}>Grant camera and microphone access to run a guided session.</Text>
         </View>
       ) : null}
+      {!injectedConfigJs ? (
+        <View style={styles.loader}><ActivityIndicator color={colors.lime} /><Text style={styles.loaderText}>Loading session engine…</Text></View>
+      ) : (
       <WebView
         testID="session-webview"
         source={SESSION_URL_OVERRIDE ? { uri: SESSION_URL_OVERRIDE } : { html: sessionHtml, baseUrl: 'http://localhost/' }}
+        injectedJavaScriptBeforeContentLoaded={injectedConfigJs}
         onMessage={handleMessage}
         originWhitelist={['http://*', 'https://*']}
         mediaPlaybackRequiresUserAction={false}
@@ -80,6 +98,7 @@ export default function SessionScreen() {
         renderError={(_, code, description) => <View style={styles.loader}><Text style={styles.errorTitle}>Session could not load</Text><Text style={styles.loaderText}>{description} ({code})</Text></View>}
         style={styles.webview}
       />
+      )}
     </SafeAreaView>
   )
 }

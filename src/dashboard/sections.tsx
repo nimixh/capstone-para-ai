@@ -10,7 +10,7 @@ import { MacroBar, ProgressRings, RouteTrace } from './charts'
 import { AnimatedCard, BrandChip, CountUp, InsightCard, SectionTitle } from './components'
 import { Chevron, GmailLogo, Icon } from './icons'
 import { colors, radii } from './theme'
-import type { AzureConfig } from '../coach/config'
+import type { AzureConfig, RealtimeConfig } from '../coach/config'
 
 const INTAKE_TARGET = 2200
 
@@ -176,7 +176,7 @@ export function CoachCard() {
   )
 }
 
-export function DevTools({ onClearSeed, onClear, onProbeHealthConnect, onSyncHealthConnect, healthConnectStatus, azureConfig, onSaveAzureConfig }: {
+export function DevTools({ onClearSeed, onClear, onProbeHealthConnect, onSyncHealthConnect, healthConnectStatus, azureConfig, onSaveAzureConfig, realtimeConfig, onSaveRealtimeConfig }: {
   onClearSeed: () => void
   onClear: () => void
   onProbeHealthConnect: () => Promise<HealthConnectProbe>
@@ -184,10 +184,13 @@ export function DevTools({ onClearSeed, onClear, onProbeHealthConnect, onSyncHea
   healthConnectStatus: SourceSyncStatus | null
   azureConfig?: AzureConfig
   onSaveAzureConfig?: (config: AzureConfig) => void
+  realtimeConfig?: RealtimeConfig
+  onSaveRealtimeConfig?: (config: RealtimeConfig) => void
 }) {
   const [endpoint, setEndpoint] = useState(azureConfig?.endpoint ?? '')
   const [apiKey, setApiKey] = useState(azureConfig?.apiKey ?? '')
   const [model, setModel] = useState(azureConfig?.model ?? '')
+  const [realtimeApiKey, setRealtimeApiKey] = useState(realtimeConfig?.apiKey ?? '')
   const [probe, setProbe] = useState<HealthConnectProbe | null>(null)
   const [sync, setSync] = useState<HealthConnectSyncResult | null>(null)
   const [healthError, setHealthError] = useState<string | null>(null)
@@ -231,6 +234,13 @@ export function DevTools({ onClearSeed, onClear, onProbeHealthConnect, onSyncHea
           <TextInput value={apiKey} onChangeText={setApiKey} autoCapitalize="none" autoCorrect={false} placeholder="Azure API key" placeholderTextColor={colors.textFaint} style={styles.azureInput} />
           <TextInput value={model} onChangeText={setModel} autoCapitalize="none" autoCorrect={false} placeholder="Model name" placeholderTextColor={colors.textFaint} style={styles.azureInput} />
           <Pressable accessibilityRole="button" onPress={() => onSaveAzureConfig({ endpoint, apiKey, model })} style={styles.azureSave}><Text style={styles.azureSaveText}>Save Azure override</Text></Pressable>
+        </View>
+      ) : null}
+      {realtimeConfig && onSaveRealtimeConfig ? (
+        <View style={styles.azureFields}>
+          <Text style={styles.azureLabel}>Session voice coach (Azure Realtime: {realtimeConfig.resource} / {realtimeConfig.deployment})</Text>
+          <TextInput value={realtimeApiKey} onChangeText={setRealtimeApiKey} autoCapitalize="none" autoCorrect={false} placeholder="Realtime API key" placeholderTextColor={colors.textFaint} style={styles.azureInput} />
+          <Pressable accessibilityRole="button" onPress={() => onSaveRealtimeConfig({ ...realtimeConfig, apiKey: realtimeApiKey })} style={styles.azureSave}><Text style={styles.azureSaveText}>Save realtime key</Text></Pressable>
         </View>
       ) : null}
       <Text style={styles.devNote}>Test data only. Real sources (Gmail order scanning, photo food logging, GPS run tracking, Health Connect) plug into the same tables.</Text>

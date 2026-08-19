@@ -34,9 +34,14 @@ const DEVIATION_CHANGE_MS = 650
 const FEATURE_CONFIDENCE_MIN = 0.58
 const SPEECH_COOLDOWN_MS = 6_000
 const TARGET_ACQUISITION_GRACE_MS = 6_000
-const AZURE_RESOURCE = import.meta.env.VITE_AZURE_OPENAI_RESOURCE ?? 'outiss-resource'
-const AZURE_DEPLOYMENT = import.meta.env.VITE_AZURE_OPENAI_DEPLOYMENT ?? 'yoga-coach-realtime'
-const AZURE_API_KEY = import.meta.env.VITE_AZURE_OPENAI_API_KEY ?? ''
+// When bundled inside the native app, the session WebView injects
+// window.__YOGA_SESSION_CONFIG__ before page load (see app/session.tsx).
+// Vite env vars remain the fallback for standalone web development.
+type InjectedSessionConfig = { azureResource?: string; azureDeployment?: string; azureApiKey?: string }
+const injectedConfig = (window as unknown as { __YOGA_SESSION_CONFIG__?: InjectedSessionConfig }).__YOGA_SESSION_CONFIG__ ?? {}
+const AZURE_RESOURCE = injectedConfig.azureResource || import.meta.env.VITE_AZURE_OPENAI_RESOURCE || 'outiss-resource'
+const AZURE_DEPLOYMENT = injectedConfig.azureDeployment || import.meta.env.VITE_AZURE_OPENAI_DEPLOYMENT || 'yoga-coach-realtime'
+const AZURE_API_KEY = injectedConfig.azureApiKey || import.meta.env.VITE_AZURE_OPENAI_API_KEY || ''
 
 type SessionState =
   | 'idle'
