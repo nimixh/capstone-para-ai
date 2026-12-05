@@ -17,3 +17,15 @@ npm-debug.*
 yarn-debug.*
 yarn-error.*
 /android/
+
+# Local build/test artifacts and device evidence (too large for the repo)
+*.apk
+*.aab
+*.idsig
+.demo-v2.apk
+docs/generated/
+dogfood-output/
+tmp/
+.agent-device/
+.claude/
+.agents/

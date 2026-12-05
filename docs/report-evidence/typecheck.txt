@@ -1,0 +1,4 @@
+
+> yoga-coach-native-prototype@0.1.0 typecheck
+> tsc --noEmit
+

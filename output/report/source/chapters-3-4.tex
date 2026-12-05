@@ -1,0 +1,192 @@
+\chapter{METHODOLOGY ADOPTED}
+\section{Investigative Techniques}
+The primary investigative technique is \textbf{descriptive engineering investigation}. The project constructs an integrated software prototype, records how its components behave, and uses reproducible observations to assess the implementation against stated requirements. This classification is appropriate because the available evaluation does not contain a recruited control group, random assignment, or a clinical or behavioural outcome measure. Calling the work a controlled experiment merely because it uses AI would overstate the method.
+
+The investigation begins with a separation of domain rules from platform mechanisms. A pose estimator returns coordinates and confidence values; the product decides what those values mean for a guided routine. A cloud model returns language and tool calls; local code decides whether a requested session transition is admissible. This separation makes the product-specific rules inspectable and allows them to be exercised without a camera, network, or Android device.
+
+Deterministic tests then examine the rules under deliberate positive and negative inputs. For cadence, fixtures supply alternating lower-body landmarks, stationary geometry, small jitter, perspective bias, missing ankles, and stale frames. These inputs do not approximate a representative population. Their purpose is to make a narrow software expectation falsifiable: for example, a fixed body configuration should not produce repeated steps, and a cropped ankle should prevent a usable cadence estimate.
+
+The next stage is integration observation. A browser fixture drives the actual running screen while replacing camera input with explicitly synthetic landmarks. This checks that an estimate reaches the visible UI, that pacing bands select the intended cue, that pause prevents elapsed-time accumulation, and that finish emits one terminal result. It exercises more of the application than a pure function test, while still excluding the real camera estimator and participant movement.
+
+Physical Android testing supplies a different kind of evidence. The recorded yoga retest checks permission flow, WebView inference, visible confidence, local hold progression, spoken interaction, persistence, and resource release on one phone. The practitioner also confirmed hearing the coach and using voice start/stop commands. These are bounded observations, not a statistically powered usability study. The report states their scope rather than extrapolating a success rate.
+
+Comparative reasoning supports design choices, but not a numerical superiority claim. The literature comparison contrasts tasks and evaluation boundaries. The implementation comparison contrasts planned and executable behaviour. For example, a route-display component is not accepted as evidence of an outdoor tracking service, and a provider response is not accepted as evidence of calibrated nutritional accuracy.
+
+Finally, the reporting process uses a claim-to-evidence inventory. Statements about versions and schema come from source and dependency files. Test counts come from saved command output. Physical observations come from the device verification notes and practitioner confirmations. Synthetic observations are labelled at the figure, table, and discussion levels. This prevents accidental promotion of a development fixture into a human result.
+
+\section{Proposed Solution}
+The solution combines a durable record path and an ephemeral movement path. The record path accepts supported imported or manually entered information, applies source identity and duplicate policies, stores it locally, and exposes it to the dashboard and Coach Agent. The movement path starts with explicit camera enablement, derives observations locally, applies session gates, supplies visual or audible rhythm feedback, and emits a versioned result at termination.
+
+For daily coaching, the application creates an AI SDK ToolLoopAgent with a Gemini model and eighteen typed tools. Read tools expose summaries, meals, activities, goals, insights, and metric trends. Write tools log or update records and adjust goals. Navigation tools open the yoga or running screen. The schemas constrain the shape and numerical ranges of inputs; record functions implement persistence. The current demonstration executes tools immediately. It does not implement a universal confirmation barrier for all writes.
+
+For yoga, the local engine compares visible geometry with broad pose rules and target profiles. It separates detection confidence from profile match. Confidence indicates the quality of the required evidence, while profile match describes the measured geometric comparison. Neither is a clinical label. Preview feedback is available before consent so the practitioner can correct framing. Validated hold time accumulates only after the session is active and the target evidence passes the local gate.
+
+For running in place, the engine uses relative knee and ankle heights to detect alternating sides. Torso scale normalises the signal, smoothing reduces rapid fluctuations, and hysteresis avoids repeatedly counting a small oscillation around zero. A rolling median of valid step intervals produces estimated cadence. Missing or stale evidence removes the estimate. The local metronome schedules sound independently of cloud latency, and the pacing cue compares the estimate with the selected target.
+
+Gemini Live provides the spoken layer. The client streams microphone PCM and sends sparse structured context. It handles tool calls, transcriptions, model audio, interruption, cancellation, and cleanup. The running prompt grounds cues in measured cadence and a local guidance sentence; yoga uses pose and routine context. A local stop/discomfort text check can take the terminal path once speech transcription is available. Direct UI controls remain important because transcription and network delivery can be delayed.
+
+At session end, native code validates the bridge payload and writes an activity. Running records contain estimated steps, cadence summaries, sampled observations, and measurement coverage. They do not contain inferred ground distance or raw landmark sequences. Yoga records contain the session summary and Pose Events. The activity-detail screen then presents the appropriate result rather than treating all runs as route-based activities.
+
+\section{Work Breakdown Structure}
+Table~\ref{tab:wbs} decomposes the implementation into reviewable products. The work areas correspond to the module ownership recorded in Table~\ref{tab:roles}; the named allocation was confirmed at final integration rather than inferred from file authorship.
+\begin{longtable}{P{0.6in}P{1.1in}P{2.1in}P{1.35in}}
+\caption{Work breakdown and available verification}\label{tab:wbs}\\\toprule\tablefont Module&\tablefont Work area&\tablefont Product&\tablefont Evidence\\\midrule\endfirsthead
+\toprule\tablefont Module&\tablefont Work area&\tablefont Product&\tablefont Evidence\\\midrule\endhead
+\tablefont M1&\tablefont Domain rules&\tablefont Health types, deduplication, routine and session statistics&\tablefont Domain tests\\[4pt]
+\tablefont M2&\tablefont Persistence&\tablefont SQLite v4 migrations, queries, source identifiers&\tablefont Source inspection; app record reads/writes\\[4pt]
+\tablefont M3&\tablefont Pose sensing&\tablefont MediaPipe WebView engine and framing feedback&\tablefont Pose-frame tests; Android retest\\[4pt]
+\tablefont M4&\tablefont Yoga lifecycle&\tablefont Consent, target holds, Pose Events, session outcome&\tablefont Control tests; partial routine observed\\[4pt]
+\tablefont M5&\tablefont Conversation&\tablefont Gemini Agent Tools and persistent chat UI&\tablefont Real-model summary and write smoke checks\\[4pt]
+\tablefont M6&\tablefont Nutrition ingestion&\tablefont Gmail scan/parser and photo-assisted entry&\tablefont Source and structured parse evidence; photo entry observed\\[4pt]
+\tablefont M7&\tablefont Wearable integration&\tablefont Health Connect permission/read/mapping adapter&\tablefont Mapping and origin-selection tests\\[4pt]
+\tablefont M8&\tablefont Route presentation&\tablefont Stored coordinate map rendering&\tablefont Existing component; outdoor capture not established\\[4pt]
+\tablefont M9&\tablefont Running rhythm&\tablefont Cadence, beat, pacing context, result bridge and chart&\tablefont Synthetic experiment; browser interaction\\[4pt]
+\tablefont M10&\tablefont Verification and report&\tablefont Automated suites, evidence notes, design figures, report&\tablefont Saved outputs and reproducible fixtures\\\bottomrule
+\end{longtable}
+
+\section{Tools and Technologies Used}
+\begin{table}[H]\centering\caption{Implementation stack at the report cutoff}\label{tab:stack}\tablefont\begin{tabularx}{\textwidth}{P{1.3in}P{1.65in}Y}\toprule Component&Version/configuration&Purpose\\\midrule
+React Native&0.86.2&Android application shell\\
+Expo&57.0.12 range&Routing, SQLite, fetch, permissions and media helpers\\
+React Native WebView&13.16.1&Bundled movement engine\\
+AI SDK&7.0.66 range&ToolLoopAgent and DirectChatTransport\\
+Google AI SDK provider&4.0.43 pinned&Gemini chat and structured parsing\\
+Google GenAI SDK&3.7.0 range&Live audio and tool transport\\
+MediaPipe Tasks Vision&1.0.1&Browser pose landmarks\\
+Health Connect adapter&4.1.3&Android health-record reads\\
+Zod&4.4.3 range&Tool input schemas\\
+TypeScript&6.0.3 native; 5.9.3 web ranges&Static checks and test compilation\\
+SQLite schema&4&Eight application tables\\
+Model identifiers&gemini-4-hydrogen; gemini-4-live&Configured chat/parser and live models\\\bottomrule\end{tabularx}\end{table}
+Table~\ref{tab:stack} records the project configuration, including dependency ranges where the manifest uses them. It is not a claim that these are the newest package versions. The maintained SDKs supply general infrastructure; custom code is concentrated in session semantics, cadence interpretation, integration mapping, and validation.
+
+\chapter{DESIGN SPECIFICATIONS}
+\section{System Architecture}
+The architecture has three local boundaries: presentation, domain/records, and the movement engine. External services are reached through explicit adapters. Figure~\ref{fig:architecture} shows that the local database is not itself a cloud database and that the movement engine does not send the camera feed to Gemini Live.
+\begin{figure}[H]\centering
+\begin{tikzpicture}
+\node[box,text width=110mm] (native) at (0,0) {React Native shell: Home, Movement, Food, Body\\Navigation, permissions, session hosts};
+\node[box,text width=43mm] (records) at (-31mm,-25mm) {Domain and record functions\\Agent Tool schemas};
+\node[box,text width=43mm] (web) at (31mm,-25mm) {Bundled WebView\\MediaPipe, local session loop\\Visuals and Web Audio};
+\node[box,text width=43mm] (db) at (-31mm,-52mm) {SQLite v4\\Source-tagged records};
+\node[box,text width=43mm] (live) at (31mm,-52mm) {Gemini Live\\Microphone audio + derived context\\Spoken responses};
+\node[box,text width=43mm] (imports) at (-31mm,-80mm) {Health Connect records /\\parsed Gmail orders};
+\node[box,text width=43mm] (chat) at (31mm,-80mm) {Gemini chat / parsing\\Selected records, text or image};
+\draw[arrow] (native.south west) ++(25mm,0)--(records.north);
+\draw[arrow] (native.south east) ++(-25mm,0)--(web.north);
+\draw[arrow,<->] (records)--(db);
+\draw[arrow] (imports)--(db);
+\draw[arrow,<->] (web)--(live);
+\draw[arrow] (web.west)--node[lbl]{session\\result}(records.east);
+\draw[arrow,<->] (chat.east)--++(9mm,0)|- (native.east);
+\end{tikzpicture}
+\caption{Implemented component boundaries. The WebView returns session aggregates to the shell; camera video remains local.}\label{fig:architecture}
+\end{figure}
+The diagram's horizontal local connection represents the shell-mediated session bridge, not direct SQL access from the WebView. Health Connect writes into the record path after mapping. Gmail content is parsed through the configured model before nutrition records are proposed or confirmed. The cloud arrows therefore represent different data classes rather than a single unrestricted health-data channel.
+
+\section{Design Level Diagrams}
+\subsection{Use Cases and Responsibilities}
+\begin{figure}[H]\centering
+\begin{tikzpicture}[node distance=8mm and 9mm]
+\node[box,text width=26mm] (p) {Practitioner};
+\node[box,right=18mm of p,text width=72mm] (review) {Review daily activity, food, and wellbeing};
+\node[box,below=of review,text width=72mm] (chat) {Ask Coach Agent; inspect or change records};
+\node[box,below=of chat,text width=72mm] (practice) {Enable preview; start yoga or running in place};
+\node[box,below=of practice,text width=72mm] (control) {Pause, resume, stop; review saved result};
+\node[box,below=of control,text width=72mm] (import) {Grant integrations; import supported records};
+\draw[arrow] (p)--(review);
+\draw[arrow] (p)|-(chat);
+\draw[arrow] (p)|-(practice);
+\draw[arrow] (p)|-(control);
+\draw[arrow] (p)|-(import);
+\end{tikzpicture}
+\caption{Practitioner-facing use cases within the prototype.}\label{fig:usecase}
+\end{figure}
+Figure~\ref{fig:usecase} places integration grants alongside direct session controls. A model-generated suggestion is not equivalent to permission to capture a camera or read Health Connect. Native permissions remain a separate platform interaction, and session start remains an application state transition.
+
+\subsection{Record Model}
+\begin{table}[H]\centering\caption{SQLite tables and principal relationships}\label{tab:schema}\tablefont\begin{tabularx}{\textwidth}{P{1.3in}YY}\toprule Table&Principal contents&Identity or relationship\\\midrule
+activities&Type, start, duration, optional distance/route, source, JSON metadata&Primary id; optional source/external id; duplicate marker\\
+metric\_samples&Metric type, value/unit, time, source, metadata&Primary id; optional source/external id\\
+nutrition\_entries&Meal/items, estimates, confidence, status, source&Primary id; optional source/external id\\
+insights&Category, title, body, dismissal&Primary id\\
+sync\_state&Source cursor and update time&Source primary key\\
+user\_goals&Numeric goal value&Goal key primary key\\
+conversations&Creation time and title&Primary id\\
+chat\_messages&Role, parts JSON, conversation id&Declared reference to conversations.id\\\bottomrule\end{tabularx}\end{table}
+Table~\ref{tab:schema} describes the actual eight-table schema. Metric samples are not joined to activities by a declared activity foreign key. Contextual association by time must not be mistaken for an ER relationship enforced by the schema. Chat messages declare a conversation reference; enforcement also depends on SQLite connection settings and is not asserted from the declaration alone.
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[node distance=10mm and 12mm]
+\node[box,text width=44mm] (conv) {conversations\\id, created\_at, title};
+\node[box,right=of conv,text width=44mm] (msg) {chat\_messages\\id, conversation\_id, parts\_json};
+\node[box,below=of conv,text width=44mm] (act) {activities\\source, external\_id, meta\_json};
+\node[box,below=of msg,text width=44mm] (metric) {metric\_samples\\source, external\_id, meta\_json};
+\node[box,below=of act,text width=44mm] (food) {nutrition\_entries\\confidence, status, items\_json};
+\node[box,below=of metric,text width=44mm] (sync) {sync\_state\\source, cursor, updated\_at};
+\node[box,below=of food,text width=44mm] (goal) {user\_goals\\key, value};
+\node[box,below=of sync,text width=44mm] (insight) {insights\\category, body, dismissed};
+\draw[arrow] (conv)--node[lbl,above]{1:N}(msg);
+\end{tikzpicture}
+\caption{Physical record entities. Only the declared conversation relationship is drawn as an inter-table relationship.}\label{fig:recordmodel}
+\end{figure}
+Session-specific content resides in activity metadata. This avoids a schema migration for each new coaching mode, but places more responsibility on versioned payload validation and metadata readers. Figure~\ref{fig:recordmodel} deliberately omits invented foreign keys between otherwise independent tables.
+
+\subsection{Session State and Data Lifetime}
+\begin{figure}[H]\centering
+\begin{tikzpicture}[node distance=10mm and 12mm]
+\node[box] (setup) {Setup\\No capture};
+\node[box,right=of setup] (preview) {Camera Preview\\Local framing only};
+\node[box,below=of preview] (active) {Active coaching\\Qualified progress};
+\node[box,left=of active] (paused) {Paused\\No progress};
+\node[box,below=of active] (ended) {Ended\\Release capture\\Emit result};
+\draw[arrow] (setup)--node[lbl,above]{enable}(preview);
+\draw[arrow] (preview)--node[lbl]{explicit start / consent}(active);
+\draw[arrow,bend left=15] (active) to node[lbl,below]{pause}(paused);
+\draw[arrow,bend left=15] (paused) to node[lbl,above]{resume}(active);
+\draw[arrow] (active)--node[lbl]{finish / stop}(ended);
+\draw[arrow] (paused)|-(ended);
+\end{tikzpicture}
+\caption{Conceptual movement-session lifecycle shared by the interaction design. Mode-specific runtime phases refine the active state.}\label{fig:lifecycle}
+\end{figure}
+Figure~\ref{fig:lifecycle} is a conceptual lifecycle view rather than a claim that both modes use an identical enum. Yoga adds awaiting-pose, holding, and advance-related phases. Running tracks elapsed active time and cadence samples. A hidden running view pauses rather than accumulating progress behind another application. Terminal handling stops scheduled sound and media resources, validates the result, and attempts persistence.
+
+\subsection{Sequence of a Running Observation}
+\begin{figure}[H]\centering
+\begin{tikzpicture}[node distance=9mm]
+\node[box,text width=99mm] (a) {Camera frame in WebView};
+\node[box,below=of a,text width=99mm] (b) {MediaPipe landmarks: check required confidence and framing};
+\node[box,below=of b,text width=99mm] (c) {CadenceTracker: normalise, smooth, detect alternating side};
+\node[box,below=of c,text width=99mm] (d) {Update estimated cadence and local pacing band};
+\node[box,below=of d,text width=99mm] (e) {Schedule local beat; optionally send sparse Coach Context};
+\node[box,below=of e,text width=99mm] (f) {At finish: validate aggregate bridge result and save activity};
+\foreach \x/\y in {a/b,b/c,c/d,d/e,e/f}\draw[arrow](\x)--(\y);
+\end{tikzpicture}
+\caption{Running data-flow sequence. Cloud speech is optional to the local measurement and beat loop.}\label{fig:runsequence}
+\end{figure}
+The cadence path in Figure~\ref{fig:runsequence} never waits for a spoken response before updating the screen. This is important when network or speech generation is slow. Conversely, a successful local estimate does not prove that a live voice connection is functioning; the two paths need separate tests.
+
+\subsection{Gmail Ingestion Sequence}
+The practitioner authorises read-only Gmail access. The adapter lists up to sixty messages matching eight sender domains within thirty days, retrieves message bodies, and limits each body to 6,000 characters. It parses batches of six through a structured schema. Non-order messages, empty item lists, and overall confidence below 0.5 are excluded. Imported orders at confidence 0.7 or above are marked confirmed; lower accepted values are pending. Message identifiers support repeated-import reconciliation.
+
+This is a bounded re-scan design. Although sync-state timestamps are stored, the current implementation does not call Gmail \code{history.list} or follow message-list pagination. It therefore differs from the full/partial synchronisation model documented by Google \cite{gmailsync}. This boundary is relevant both to completeness and to evaluation: an implemented parser does not prove that every qualifying message in a large inbox will be ingested.
+
+\subsection{Deployment View}
+The native application loads the session engine as generated single-file HTML. Runtime configuration supplies the selected provider connection details. The browser engine loads MediaPipe assets, opens the camera, and optionally connects live audio. Native code receives validated session messages and writes SQLite records. External map assets and model APIs remain network dependencies.
+
+The final phone test uses a separate test package built around the installed native runtime with an updated Expo/Hermes JavaScript bundle. This preserved the original application's package and data when its original signing key was unavailable. It validates changed JavaScript against that runtime; it is not evidence of a clean native rebuild or app-store installation.
+
+\section{User Interface Diagrams}
+The interface hierarchy places daily reflection in the tabbed shell and uninterrupted movement in a dedicated session screen. The running redesign uses a graphite background, restrained amber emphasis, large measured cadence, a separate target number, visible tracking confidence, and a fixed control dock. The small trainer illustration demonstrates alternating movement without claiming to be an anatomical instruction model.
+
+Settings and the voice transcript are secondary disclosures so they do not compete with pacing feedback. Text labels accompany colour and icon changes. Reduced-motion preferences disable decorative animations. Browser checks examined widths from 320 to 1280 pixels for horizontal overflow. These checks establish a bounded layout result, not a full accessibility audit or a measured frame-rate improvement.
+
+\begin{figure}[p]\centering
+\includegraphics[height=6.35in,keepaspectratio]{figures/run-setup.png}
+\caption{Implemented running setup interface, captured in a browser with the camera disabled. The illustration is a framing aid.}\label{fig:runsetup}
+\end{figure}
+\begin{figure}[p]\centering
+\includegraphics[height=6.35in,keepaspectratio]{figures/run-active-synthetic.png}
+\caption{Implemented active running interface driven by explicitly labelled synthetic landmarks. Displayed cadence and confidence are fixture outputs, not participant measurements.}\label{fig:runactive}
+\end{figure}
+Figures~\ref{fig:runsetup} and \ref{fig:runactive} show the actual browser implementation. Their provenance is intentionally different from the physical yoga retest. The active screen exposes the measurement basis directly: estimated cadence, target rhythm, and tracking confidence. This reduces the ambiguity between what the practitioner selected and what the camera-derived logic observed.

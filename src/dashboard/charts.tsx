@@ -19,9 +19,11 @@ export function BarChart({ series, color, height = 56 }: { series: DayValue[]; c
         const isToday = i === series.length - 1
         const barHeight = Math.max(3, Math.round((d.value / max) * height))
         return (
-          <View key={d.dayStart} style={[styles.barSlot, { height }]}>
-            <View style={[styles.bar, { height: barHeight, backgroundColor: isToday ? color : color + '55' }]} />
-            <Text style={styles.barLabel}>{i % 2 === 1 ? WEEKDAY[new Date(d.dayStart).getDay()] : ' '}</Text>
+          <View key={d.dayStart} style={styles.barSlot}>
+            <View style={[styles.barTrack, { height }]}>
+              <View style={[styles.bar, { height: barHeight, backgroundColor: isToday ? color : color + '66' }]} />
+            </View>
+            <Text style={[styles.barLabel, isToday && { color }]}>{WEEKDAY[new Date(d.dayStart).getDay()]}</Text>
           </View>
         )
       })}
@@ -30,17 +32,25 @@ export function BarChart({ series, color, height = 56 }: { series: DayValue[]; c
 }
 
 function traceGeometry(route: RoutePoint[], width: number, height: number) {
-  const xs = route.map((p) => p.x)
-  const ys = route.map((p) => p.y)
+  const displayRoute = route.length < 8 ? route : route.map((point, index) => {
+    if (index === 0 || index === route.length - 1) return point
+    const nearby = route.slice(Math.max(0, index - 2), Math.min(route.length, index + 3))
+    return {
+      x: nearby.reduce((sum, item) => sum + item.x, 0) / nearby.length,
+      y: nearby.reduce((sum, item) => sum + item.y, 0) / nearby.length,
+    }
+  })
+  const xs = displayRoute.map((p) => p.x)
+  const ys = displayRoute.map((p) => p.y)
   const minX = Math.min(...xs)
   const maxX = Math.max(...xs)
   const minY = Math.min(...ys)
   const maxY = Math.max(...ys)
-  const pad = 0.07
+  const pad = 0.12
   const span = (1 - pad * 2)
   const nx = (x: number) => pad + (maxX > minX ? (x - minX) / (maxX - minX) : 0.5) * span
   const ny = (y: number) => pad + (maxY > minY ? (y - minY) / (maxY - minY) : 0.5) * span
-  const pts = route.map((p) => ({ px: nx(p.x) * width, py: ny(p.y) * height }))
+  const pts = displayRoute.map((p) => ({ px: nx(p.x) * width, py: ny(p.y) * height }))
   let length = 0
   for (let i = 1; i < pts.length; i += 1) {
     length += Math.hypot(pts[i]!.px - pts[i - 1]!.px, pts[i]!.py - pts[i - 1]!.py)
@@ -158,10 +168,11 @@ export function MacroBar({ label, grams, total, color }: { label: string; grams:
 }
 
 const styles = StyleSheet.create({
-  chartRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
-  barSlot: { flex: 1, alignItems: 'center', justifyContent: 'flex-end' },
-  bar: { width: 7, borderRadius: 3.5 },
-  barLabel: { marginTop: 4, color: colors.textFaint, fontSize: 9 },
+  chartRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
+  barSlot: { flex: 1, alignItems: 'center' },
+  barTrack: { width: 12, borderRadius: 6, backgroundColor: colors.border, justifyContent: 'flex-end', overflow: 'hidden' },
+  bar: { width: 12, borderRadius: 6 },
+  barLabel: { marginTop: 7, color: colors.textFaint, fontSize: 10, fontWeight: '700' },
   macroRow: { flexDirection: 'row', alignItems: 'center', marginTop: 10 },
   macroLabel: { width: 58, color: colors.textDim, fontSize: 12, fontWeight: '600' },
   macroTrack: { flex: 1, height: 6, borderRadius: 3, backgroundColor: colors.border, overflow: 'hidden' },

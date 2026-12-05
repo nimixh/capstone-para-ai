@@ -1,0 +1,500 @@
+{
+  "provenance": "Synthetic 33-landmark fixture at 20 Hz; sampled once per second; no camera inference or human reference counter",
+  "durationSeconds": 60,
+  "summary": {
+    "averageCadenceSpm": 107,
+    "timeOnTargetPct": 44,
+    "measurementCoveragePct": 82
+  },
+  "finalSteps": 97,
+  "rows": [
+    {
+      "seconds": 0,
+      "input": 0,
+      "estimate": null,
+      "confidence": 0.95,
+      "steps": 0,
+      "band": "finding"
+    },
+    {
+      "seconds": 1,
+      "input": 0,
+      "estimate": null,
+      "confidence": 0.95,
+      "steps": 0,
+      "band": "finding"
+    },
+    {
+      "seconds": 2,
+      "input": 0,
+      "estimate": null,
+      "confidence": 0.95,
+      "steps": 0,
+      "band": "finding"
+    },
+    {
+      "seconds": 3,
+      "input": 0,
+      "estimate": null,
+      "confidence": 0.95,
+      "steps": 0,
+      "band": "finding"
+    },
+    {
+      "seconds": 4,
+      "input": 90,
+      "estimate": null,
+      "confidence": 0.95,
+      "steps": 0,
+      "band": "finding"
+    },
+    {
+      "seconds": 5,
+      "input": 90,
+      "estimate": null,
+      "confidence": 0.95,
+      "steps": 2,
+      "band": "finding"
+    },
+    {
+      "seconds": 6,
+      "input": 90,
+      "estimate": 86,
+      "confidence": 0.95,
+      "steps": 3,
+      "band": "slower"
+    },
+    {
+      "seconds": 7,
+      "input": 90,
+      "estimate": 89,
+      "confidence": 0.95,
+      "steps": 5,
+      "band": "slower"
+    },
+    {
+      "seconds": 8,
+      "input": 90,
+      "estimate": 92,
+      "confidence": 0.95,
+      "steps": 6,
+      "band": "slower"
+    },
+    {
+      "seconds": 9,
+      "input": 90,
+      "estimate": 92,
+      "confidence": 0.95,
+      "steps": 8,
+      "band": "slower"
+    },
+    {
+      "seconds": 10,
+      "input": 90,
+      "estimate": 92,
+      "confidence": 0.95,
+      "steps": 9,
+      "band": "slower"
+    },
+    {
+      "seconds": 11,
+      "input": 90,
+      "estimate": 92,
+      "confidence": 0.95,
+      "steps": 11,
+      "band": "slower"
+    },
+    {
+      "seconds": 12,
+      "input": 90,
+      "estimate": 92,
+      "confidence": 0.95,
+      "steps": 12,
+      "band": "slower"
+    },
+    {
+      "seconds": 13,
+      "input": 90,
+      "estimate": 92,
+      "confidence": 0.95,
+      "steps": 14,
+      "band": "slower"
+    },
+    {
+      "seconds": 14,
+      "input": 90,
+      "estimate": 92,
+      "confidence": 0.95,
+      "steps": 15,
+      "band": "slower"
+    },
+    {
+      "seconds": 15,
+      "input": 90,
+      "estimate": 92,
+      "confidence": 0.95,
+      "steps": 17,
+      "band": "slower"
+    },
+    {
+      "seconds": 16,
+      "input": 90,
+      "estimate": 92,
+      "confidence": 0.95,
+      "steps": 18,
+      "band": "slower"
+    },
+    {
+      "seconds": 17,
+      "input": 90,
+      "estimate": 92,
+      "confidence": 0.95,
+      "steps": 20,
+      "band": "slower"
+    },
+    {
+      "seconds": 18,
+      "input": 90,
+      "estimate": 92,
+      "confidence": 0.95,
+      "steps": 21,
+      "band": "slower"
+    },
+    {
+      "seconds": 19,
+      "input": 90,
+      "estimate": 92,
+      "confidence": 0.95,
+      "steps": 23,
+      "band": "slower"
+    },
+    {
+      "seconds": 20,
+      "input": 110,
+      "estimate": 92,
+      "confidence": 0.95,
+      "steps": 24,
+      "band": "slower"
+    },
+    {
+      "seconds": 21,
+      "input": 110,
+      "estimate": 92,
+      "confidence": 0.95,
+      "steps": 26,
+      "band": "slower"
+    },
+    {
+      "seconds": 22,
+      "input": 110,
+      "estimate": 92,
+      "confidence": 0.95,
+      "steps": 28,
+      "band": "slower"
+    },
+    {
+      "seconds": 23,
+      "input": 110,
+      "estimate": 92,
+      "confidence": 0.95,
+      "steps": 30,
+      "band": "slower"
+    },
+    {
+      "seconds": 24,
+      "input": 110,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 32,
+      "band": "on_target"
+    },
+    {
+      "seconds": 25,
+      "input": 110,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 34,
+      "band": "on_target"
+    },
+    {
+      "seconds": 26,
+      "input": 110,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 35,
+      "band": "on_target"
+    },
+    {
+      "seconds": 27,
+      "input": 110,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 37,
+      "band": "on_target"
+    },
+    {
+      "seconds": 28,
+      "input": 110,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 39,
+      "band": "on_target"
+    },
+    {
+      "seconds": 29,
+      "input": 110,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 41,
+      "band": "on_target"
+    },
+    {
+      "seconds": 30,
+      "input": 110,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 43,
+      "band": "on_target"
+    },
+    {
+      "seconds": 31,
+      "input": 110,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 45,
+      "band": "on_target"
+    },
+    {
+      "seconds": 32,
+      "input": 110,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 46,
+      "band": "on_target"
+    },
+    {
+      "seconds": 33,
+      "input": 110,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 48,
+      "band": "on_target"
+    },
+    {
+      "seconds": 34,
+      "input": 110,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 50,
+      "band": "on_target"
+    },
+    {
+      "seconds": 35,
+      "input": 110,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 52,
+      "band": "on_target"
+    },
+    {
+      "seconds": 36,
+      "input": 140,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 54,
+      "band": "on_target"
+    },
+    {
+      "seconds": 37,
+      "input": 140,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 57,
+      "band": "on_target"
+    },
+    {
+      "seconds": 38,
+      "input": 140,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 59,
+      "band": "on_target"
+    },
+    {
+      "seconds": 39,
+      "input": 140,
+      "estimate": 133,
+      "confidence": 0.95,
+      "steps": 61,
+      "band": "faster"
+    },
+    {
+      "seconds": 40,
+      "input": 140,
+      "estimate": 133,
+      "confidence": 0.95,
+      "steps": 64,
+      "band": "faster"
+    },
+    {
+      "seconds": 41,
+      "input": 140,
+      "estimate": 133,
+      "confidence": 0.95,
+      "steps": 66,
+      "band": "faster"
+    },
+    {
+      "seconds": 42,
+      "input": 140,
+      "estimate": 133,
+      "confidence": 0.95,
+      "steps": 68,
+      "band": "faster"
+    },
+    {
+      "seconds": 43,
+      "input": 140,
+      "estimate": 133,
+      "confidence": 0.95,
+      "steps": 71,
+      "band": "faster"
+    },
+    {
+      "seconds": 44,
+      "input": 140,
+      "estimate": 133,
+      "confidence": 0.95,
+      "steps": 73,
+      "band": "faster"
+    },
+    {
+      "seconds": 45,
+      "input": 140,
+      "estimate": 133,
+      "confidence": 0.95,
+      "steps": 75,
+      "band": "faster"
+    },
+    {
+      "seconds": 46,
+      "input": 140,
+      "estimate": 133,
+      "confidence": 0.95,
+      "steps": 78,
+      "band": "faster"
+    },
+    {
+      "seconds": 47,
+      "input": 140,
+      "estimate": 133,
+      "confidence": 0.95,
+      "steps": 80,
+      "band": "faster"
+    },
+    {
+      "seconds": 48,
+      "input": 110,
+      "estimate": null,
+      "confidence": 0,
+      "steps": 82,
+      "band": "framing"
+    },
+    {
+      "seconds": 49,
+      "input": 110,
+      "estimate": null,
+      "confidence": 0,
+      "steps": 82,
+      "band": "framing"
+    },
+    {
+      "seconds": 50,
+      "input": 110,
+      "estimate": null,
+      "confidence": 0,
+      "steps": 82,
+      "band": "framing"
+    },
+    {
+      "seconds": 51,
+      "input": 110,
+      "estimate": null,
+      "confidence": 0,
+      "steps": 82,
+      "band": "framing"
+    },
+    {
+      "seconds": 52,
+      "input": 110,
+      "estimate": null,
+      "confidence": 0.95,
+      "steps": 82,
+      "band": "finding"
+    },
+    {
+      "seconds": 53,
+      "input": 110,
+      "estimate": 120,
+      "confidence": 0.95,
+      "steps": 85,
+      "band": "faster"
+    },
+    {
+      "seconds": 54,
+      "input": 110,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 86,
+      "band": "on_target"
+    },
+    {
+      "seconds": 55,
+      "input": 110,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 88,
+      "band": "on_target"
+    },
+    {
+      "seconds": 56,
+      "input": 110,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 90,
+      "band": "on_target"
+    },
+    {
+      "seconds": 57,
+      "input": 110,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 92,
+      "band": "on_target"
+    },
+    {
+      "seconds": 58,
+      "input": 110,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 94,
+      "band": "on_target"
+    },
+    {
+      "seconds": 59,
+      "input": 110,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 96,
+      "band": "on_target"
+    },
+    {
+      "seconds": 60,
+      "input": 110,
+      "estimate": 109,
+      "confidence": 0.95,
+      "steps": 97,
+      "band": "on_target"
+    }
+  ]
+}

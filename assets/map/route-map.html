@@ -3,407 +3,162 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-    <link rel="stylesheet" href="./maplibre-gl.css" />
     <style>
-      html,
-      body,
-      #map {
-        width: 100%;
-        height: 100%;
-        margin: 0;
-        overflow: hidden;
-      }
-
-      body {
-        background: #17171a;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      }
-
-      #map,
-      .maplibregl-canvas {
-        border-radius: 16px;
-      }
-
-      /* RouteMap switches this on for the activity-detail hero. */
-      .route-map-hero #map,
-      .route-map-hero .maplibregl-canvas {
-        border-radius: 0;
-      }
-
-      .maplibregl-canvas:focus {
-        outline: none;
-      }
-
-      .maplibregl-ctrl-bottom-right {
-        bottom: 6px;
-        right: 6px;
-      }
-
-      .maplibregl-ctrl-attrib {
-        background: rgba(11, 11, 13, 0.72) !important;
-        border-radius: 10px !important;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
-        color: #b5b5bd !important;
-        font-size: 9px !important;
-      }
-
-      .maplibregl-ctrl-attrib a {
-        color: #d5d5da !important;
-      }
-
-      .maplibregl-ctrl-attrib-button {
-        filter: invert(1) opacity(0.82);
-      }
-
-      .route-map-empty {
-        align-items: center;
-        background: rgba(23, 23, 26, 0.88);
-        color: #8e8e93;
-        display: flex;
-        font-size: 14px;
-        inset: 0;
-        justify-content: center;
-        position: absolute;
-        z-index: 2;
-      }
+      * { box-sizing: border-box; }
+      html, body, #map { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+      body { background: #141518; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      #map { position: relative; }
+      #tiles, #route { position: absolute; inset: 0; width: 100%; height: 100%; }
+      #tiles { background: #17191d; }
+      .tile { position: absolute; width: 256px; height: 256px; filter: brightness(.58) saturate(.62) contrast(1.08); }
+      #shade { position: absolute; inset: 0; background: rgba(8, 9, 11, .18); pointer-events: none; }
+      #route { overflow: visible; pointer-events: none; }
+      #glow { fill: none; stroke: rgba(255, 157, 46, .27); stroke-width: 17; stroke-linecap: round; stroke-linejoin: round; }
+      #line { fill: none; stroke: #ff9d2e; stroke-width: 5.5; stroke-linecap: round; stroke-linejoin: round; }
+      .marker-halo { fill: rgba(255, 157, 46, .24); }
+      .marker { fill: #141518; stroke: #ff9d2e; stroke-width: 3; }
+      .marker.start { fill: #ff9d2e; stroke: #f5f3ee; }
+      #attribution { position: absolute; right: 7px; top: 7px; padding: 4px 7px; border-radius: 7px; color: #d5d5da; background: rgba(9, 10, 12, .78); font-size: 9px; text-decoration: none; }
+      #empty { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: #98999f; font-size: 13px; }
     </style>
   </head>
   <body>
-    <div id="map" aria-label="Route map"></div>
-    <script src="./maplibre-gl.js"></script>
+    <div id="map" aria-label="Route map">
+      <div id="tiles"></div>
+      <div id="shade"></div>
+      <svg id="route"><path id="glow"/><path id="line"/><g id="markers"></g></svg>
+      <a id="attribution" href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>
+    </div>
     <script>
       (function () {
-        var container = document.getElementById('map');
-        var map;
+        var TILE_SIZE = 256;
         var route = [];
-        var styleReady = false;
-        var fallbackUsed = false;
-        var readySent = false;
-        var emptyMessage;
-        var hasFittedRoute = false;
-        var routeSignature = '';
-
-        var CAMERA_PITCH = 53;
-        var CAMERA_BEARING = -20;
-
-        var OPEN_FREE_MAP_DARK_STYLE = 'https://tiles.openfreemap.org/styles/dark';
-        var CARTO_DARK_STYLE = {
-          version: 8,
-          sources: {
-            'carto-dark': {
-              type: 'raster',
-              tiles: [
-                'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
-                'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
-                'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
-                'https://d.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'
-              ],
-              tileSize: 256,
-              maxzoom: 20,
-              attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener noreferrer">CARTO</a>'
-            }
-          },
-          layers: [
-            { id: 'background', type: 'background', paint: { 'background-color': '#17171a' } },
-            { id: 'carto-dark', type: 'raster', source: 'carto-dark' }
-          ]
-        };
+        var map = document.getElementById('map');
+        var tiles = document.getElementById('tiles');
+        var line = document.getElementById('line');
+        var glow = document.getElementById('glow');
+        var markers = document.getElementById('markers');
 
         function send(type, detail) {
-          if (window.ReactNativeWebView) {
-            window.ReactNativeWebView.postMessage(JSON.stringify({ type: type, detail: detail }));
-          }
+          if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify({ type: type, detail: detail }));
         }
 
-        function toRoute(message) {
+        function parseRoute(message) {
           var payload = message && message.type === 'route' ? message.route : message;
           if (!Array.isArray(payload)) return [];
           return payload.filter(function (point) {
-            return point && Number.isFinite(point.latitude) && Number.isFinite(point.longitude)
-              && point.latitude >= -90 && point.latitude <= 90
-              && point.longitude >= -180 && point.longitude <= 180;
+            return point && Number.isFinite(point.latitude) && Number.isFinite(point.longitude);
           });
         }
 
-        function showEmpty(message) {
-          if (!emptyMessage) {
-            emptyMessage = document.createElement('div');
-            emptyMessage.className = 'route-map-empty';
-            container.appendChild(emptyMessage);
-          }
-          emptyMessage.textContent = message || 'Route unavailable';
-        }
-
-        function clearEmpty() {
-          if (emptyMessage) emptyMessage.remove();
-          emptyMessage = null;
-        }
-
-        function routeFeatureCollection() {
+        function worldPoint(point, zoom) {
+          var scale = Math.pow(2, zoom) * TILE_SIZE;
+          var sin = Math.sin(point.latitude * Math.PI / 180);
           return {
-            type: 'FeatureCollection',
-            features: route.length > 1 ? [{
-              type: 'Feature',
-              properties: {},
-              geometry: {
-                type: 'LineString',
-                coordinates: route.map(function (point) { return [point.longitude, point.latitude]; })
-              }
-            }] : []
+            x: (point.longitude + 180) / 360 * scale,
+            y: (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale
           };
         }
 
-        function routeMarkerFeatureCollection() {
-          if (!route.length) return { type: 'FeatureCollection', features: [] };
-          var first = route[0];
-          var last = route[route.length - 1];
+        function boundsAtZoom(zoom) {
+          var points = route.map(function (point) { return worldPoint(point, zoom); });
+          var xs = points.map(function (point) { return point.x; });
+          var ys = points.map(function (point) { return point.y; });
           return {
-            type: 'FeatureCollection',
-            features: [
-              {
-                type: 'Feature',
-                properties: { role: 'start' },
-                geometry: { type: 'Point', coordinates: [first.longitude, first.latitude] }
-              },
-              {
-                type: 'Feature',
-                properties: { role: 'end' },
-                geometry: { type: 'Point', coordinates: [last.longitude, last.latitude] }
-              }
-            ]
+            points: points,
+            minX: Math.min.apply(null, xs), maxX: Math.max.apply(null, xs),
+            minY: Math.min.apply(null, ys), maxY: Math.max.apply(null, ys)
           };
         }
 
-        function firstTextSymbolLayer() {
-          var layers = (map.getStyle() && map.getStyle().layers) || [];
-          for (var i = 0; i < layers.length; i += 1) {
-            if (layers[i].type === 'symbol' && layers[i].layout && layers[i].layout['text-field']) {
-              return layers[i].id;
-            }
+        function chooseZoom(width, height) {
+          for (var zoom = 18; zoom >= 3; zoom -= 1) {
+            var bounds = boundsAtZoom(zoom);
+            if (bounds.maxX - bounds.minX <= width * .78 && bounds.maxY - bounds.minY <= height * .64) return zoom;
           }
-          return undefined;
+          return 3;
         }
 
-        function buildingSource() {
-          var style = map.getStyle() || {};
-          var sources = style.sources || {};
-          var layers = style.layers || [];
-
-          // Inspect the active style rather than assuming a source name. The OpenFreeMap
-          // style exposes OpenMapTiles buildings as the `building` source layer, while
-          // the CARTO fallback has only a raster source and returns no candidate here.
-          for (var i = 0; i < layers.length; i += 1) {
-            var layer = layers[i];
-            if (layer['source-layer'] === 'building' && layer.source
-              && sources[layer.source] && sources[layer.source].type === 'vector') {
-              return layer.source;
-            }
-          }
-
-          var sourceNames = Object.keys(sources);
-          for (var j = 0; j < sourceNames.length; j += 1) {
-            var sourceName = sourceNames[j];
-            if (sources[sourceName].type === 'vector') return sourceName;
-          }
-          return null;
-        }
-
-        function installBuildingLayer() {
-          if (map.getLayer('route-3d-buildings')) return;
-          var source = buildingSource();
-          if (!source) return;
-
-          map.addLayer({
-            id: 'route-3d-buildings',
-            type: 'fill-extrusion',
-            source: source,
-            'source-layer': 'building',
-            minzoom: 14,
-            filter: ['!=', ['get', 'hide_3d'], true],
-            paint: {
-              'fill-extrusion-color': '#19191f',
-              'fill-extrusion-height': ['to-number', ['get', 'render_height'], ['get', 'height'], 10],
-              'fill-extrusion-base': ['to-number', ['get', 'render_min_height'], ['get', 'min_height'], 0],
-              'fill-extrusion-opacity': 0.9,
-              'fill-extrusion-vertical-gradient': true
-            }
-          }, firstTextSymbolLayer());
-        }
-
-        function installRouteLayers() {
-          if (!map.getSource('route')) {
-            map.addSource('route', { type: 'geojson', data: routeFeatureCollection() });
-            map.addLayer({
-              id: 'route-glow',
-              type: 'line',
-              source: 'route',
-              layout: { 'line-cap': 'round', 'line-join': 'round' },
-              paint: { 'line-color': '#ff9f0a', 'line-width': 18, 'line-opacity': 0.3, 'line-blur': 6 }
-            });
-            map.addLayer({
-              id: 'route-line',
-              type: 'line',
-              source: 'route',
-              layout: { 'line-cap': 'round', 'line-join': 'round' },
-              paint: { 'line-color': '#ff9f0a', 'line-width': 5.5, 'line-opacity': 1 }
-            });
-          }
-
-          if (!map.getSource('route-markers')) {
-            map.addSource('route-markers', { type: 'geojson', data: routeMarkerFeatureCollection() });
-            map.addLayer({
-              id: 'route-marker-halo',
-              type: 'circle',
-              source: 'route-markers',
-              paint: { 'circle-radius': 12, 'circle-color': '#ff9f0a', 'circle-opacity': 0.24, 'circle-blur': 0.45 }
-            });
-            map.addLayer({
-              id: 'route-marker-ring',
-              type: 'circle',
-              source: 'route-markers',
-              paint: {
-                'circle-radius': ['match', ['get', 'role'], 'start', 7.5, 6],
-                'circle-color': '#0b0b0d',
-                'circle-stroke-color': ['match', ['get', 'role'], 'start', '#f5f5f7', '#ff9f0a'],
-                'circle-stroke-width': 1.5
-              }
-            });
-            map.addLayer({
-              id: 'route-marker-core',
-              type: 'circle',
-              source: 'route-markers',
-              paint: {
-                'circle-radius': ['match', ['get', 'role'], 'start', 4.5, 3.5],
-                'circle-color': ['match', ['get', 'role'], 'start', '#ff9f0a', '#17171a']
-              }
-            });
-          }
-        }
-
-        function fitRoute() {
-          if (!route.length) return;
-          var duration = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-            ? 0
-            : (hasFittedRoute ? 0 : 700);
-          if (route.length === 1) {
-            map.easeTo({
-              center: [route[0].longitude, route[0].latitude],
-              zoom: 15,
-              pitch: CAMERA_PITCH,
-              bearing: CAMERA_BEARING,
-              duration: duration
-            });
-            hasFittedRoute = true;
+        function render() {
+          var width = map.clientWidth;
+          var height = map.clientHeight;
+          if (!route.length || !width || !height) {
             return;
           }
+          document.getElementById('route').setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+          var zoom = chooseZoom(width, height);
+          var bounds = boundsAtZoom(zoom);
+          document.getElementById('attribution').textContent = '© OpenStreetMap contributors';
+          var centerX = (bounds.minX + bounds.maxX) / 2;
+          var centerY = (bounds.minY + bounds.maxY) / 2;
+          var originX = centerX - width / 2;
+          var originY = centerY - height / 2;
+          var firstTileX = Math.floor(originX / TILE_SIZE);
+          var lastTileX = Math.floor((originX + width) / TILE_SIZE);
+          var firstTileY = Math.floor(originY / TILE_SIZE);
+          var lastTileY = Math.floor((originY + height) / TILE_SIZE);
+          var tileCount = Math.pow(2, zoom);
 
-          var minLongitude = route[0].longitude;
-          var maxLongitude = minLongitude;
-          var minLatitude = route[0].latitude;
-          var maxLatitude = minLatitude;
-          route.forEach(function (point) {
-            minLongitude = Math.min(minLongitude, point.longitude);
-            maxLongitude = Math.max(maxLongitude, point.longitude);
-            minLatitude = Math.min(minLatitude, point.latitude);
-            maxLatitude = Math.max(maxLatitude, point.latitude);
-          });
-          map.fitBounds([[minLongitude, minLatitude], [maxLongitude, maxLatitude]], {
-            padding: { top: 44, right: 32, bottom: 88, left: 32 },
-            maxZoom: 16,
-            pitch: CAMERA_PITCH,
-            bearing: CAMERA_BEARING,
-            duration: duration
-          });
-          hasFittedRoute = true;
-        }
-
-        function renderRoute() {
-          if (!map || !styleReady) return;
-          if (!route.length) {
-            showEmpty();
-            return;
+          tiles.innerHTML = '';
+          for (var y = firstTileY; y <= lastTileY; y += 1) {
+            if (y < 0 || y >= tileCount) continue;
+            for (var x = firstTileX; x <= lastTileX; x += 1) {
+              var wrappedX = ((x % tileCount) + tileCount) % tileCount;
+              var tile = document.createElement('img');
+              tile.className = 'tile';
+              tile.alt = '';
+              tile.src = 'https://tile.openstreetmap.org/' + zoom + '/' + wrappedX + '/' + y + '.png';
+              tile.style.left = (x * TILE_SIZE - originX) + 'px';
+              tile.style.top = (y * TILE_SIZE - originY) + 'px';
+              tiles.appendChild(tile);
+            }
           }
-          clearEmpty();
-          installRouteLayers();
-          map.getSource('route').setData(routeFeatureCollection());
-          map.getSource('route-markers').setData(routeMarkerFeatureCollection());
-          fitRoute();
+
+          var local = bounds.points.map(function (point) { return { x: point.x - originX, y: point.y - originY }; });
+          var path = local.map(function (point, index) { return (index ? 'L' : 'M') + point.x.toFixed(1) + ' ' + point.y.toFixed(1); }).join(' ');
+          line.setAttribute('d', path);
+          glow.setAttribute('d', path);
+          markers.innerHTML = '';
+          [local[0], local[local.length - 1]].forEach(function (point, index) {
+            var halo = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            halo.setAttribute('class', 'marker-halo'); halo.setAttribute('cx', point.x); halo.setAttribute('cy', point.y); halo.setAttribute('r', '13');
+            var marker = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            marker.setAttribute('class', 'marker' + (index === 0 ? ' start' : '')); marker.setAttribute('cx', point.x); marker.setAttribute('cy', point.y); marker.setAttribute('r', index === 0 ? '7' : '6');
+            markers.appendChild(halo); markers.appendChild(marker);
+          });
         }
 
-        function drawRoute(message) {
-          var nextRoute = toRoute(message);
-          var nextSignature = nextRoute.map(function (point) {
-            return point.latitude + ',' + point.longitude;
-          }).join('|');
-          if (nextSignature !== routeSignature) {
-            hasFittedRoute = false;
-            routeSignature = nextSignature;
-          }
-          route = nextRoute;
-          renderRoute();
+        function replay(durationMs) {
+          var length = line.getTotalLength();
+          if (!length) return;
+          var duration = typeof durationMs === 'number' ? durationMs : 2200;
+          [line, glow].forEach(function (path) {
+            path.style.transition = 'none';
+            path.style.strokeDasharray = length + ' ' + length;
+            path.style.strokeDashoffset = String(length);
+          });
+          requestAnimationFrame(function () { requestAnimationFrame(function () {
+            [line, glow].forEach(function (path) { path.style.transition = 'stroke-dashoffset ' + duration + 'ms ease-in-out'; path.style.strokeDashoffset = '0'; });
+          }); });
         }
 
-        function receiveRoute(event) {
+        function receive(event) {
           try {
-            var message = typeof event === 'string'
-              ? JSON.parse(event)
-              : event && Object.prototype.hasOwnProperty.call(event, 'data') ? event.data : event;
+            var message = typeof event === 'string' ? JSON.parse(event) : event && Object.prototype.hasOwnProperty.call(event, 'data') ? event.data : event;
             if (typeof message === 'string') message = JSON.parse(message);
-            drawRoute(message);
+            if (message && message.type === 'replay') { replay(message.durationMs); return; }
+            route = parseRoute(message);
+            render();
           } catch (error) {
             send('route-map.error', String(error));
           }
         }
 
-        function switchToCartoFallback() {
-          fallbackUsed = true;
-          styleReady = false;
-          map.setStyle(CARTO_DARK_STYLE);
-        }
-
-        try {
-          if (!window.maplibregl) throw new Error('MapLibre GL failed to load');
-          window.receiveRoute = receiveRoute;
-          window.addEventListener('message', receiveRoute);
-          document.addEventListener('message', receiveRoute);
-
-          map = new maplibregl.Map({
-            container: container,
-            style: OPEN_FREE_MAP_DARK_STYLE,
-            center: [77.5946, 12.9716],
-            zoom: 13,
-            bearing: CAMERA_BEARING,
-            pitch: CAMERA_PITCH,
-            maxPitch: 60,
-            attributionControl: false,
-            maplibreLogo: false,
-            cooperativeGestures: true,
-            dragRotate: true,
-            touchZoomRotate: true,
-            touchPitch: true,
-            pitchWithRotate: true
-          });
-          map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
-          map.on('style.load', function () {
-            styleReady = true;
-            map.jumpTo({ pitch: CAMERA_PITCH, bearing: CAMERA_BEARING });
-            installBuildingLayer();
-            installRouteLayers();
-            renderRoute();
-            if (!readySent) {
-              readySent = true;
-              send('route-map.ready');
-            }
-          });
-          map.on('error', function () {
-            if (!styleReady && !fallbackUsed) {
-              switchToCartoFallback();
-            }
-          });
-        } catch (error) {
-          showEmpty('Map unavailable');
-          send('route-map.error', String(error));
-        }
+        window.receiveRoute = receive;
+        window.addEventListener('message', receive);
+        document.addEventListener('message', receive);
+        window.addEventListener('resize', render);
+        send('route-map.ready');
       })();
     </script>
   </body>

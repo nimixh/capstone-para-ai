@@ -1,18 +1,27 @@
+import { isRunningSessionResult } from '../../shared/runProtocol'
 import { useRouter } from 'expo-router'
-import { useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import * as AuthSession from 'expo-auth-session'
+import * as Google from 'expo-auth-session/providers/google'
+import * as WebBrowser from 'expo-web-browser'
+import { useEffect, useState } from 'react'
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import type { DashboardData } from '../db/records'
 import type { SourceSyncStatus } from '../db/records'
+import { getDb } from '../db/database'
 import type { Activity, NutritionEntry } from '../domain/health'
 import { dailySeries, nutritionTotalForDay, startOfDay } from '../domain/health'
 import type { HealthConnectProbe, HealthConnectSyncResult } from '../healthConnect'
+import { ensureGmailAccessToken, GMAIL_ANDROID_CLIENT_ID, GMAIL_REDIRECT_URI, GMAIL_SCOPES, storePendingGmailAuth } from '../gmail/gmailAuth'
+import { syncGmailOrders, type GmailSyncResult } from '../gmail/gmailSync'
 import { MacroBar, ProgressRings, RouteTrace } from './charts'
 import { AnimatedCard, BrandChip, CountUp, InsightCard, SectionTitle } from './components'
 import { Chevron, GmailLogo, Icon } from './icons'
 import { colors, radii } from './theme'
-import type { AzureConfig, RealtimeConfig } from '../coach/config'
+import type { GeminiConfig, RealtimeConfig } from '../coach/config'
 
 const INTAKE_TARGET = 2200
+
+WebBrowser.maybeCompleteAuthSession()
 
 export function formatDuration(totalS: number): string {
   const m = Math.floor(totalS / 60)
@@ -70,12 +79,23 @@ function HeroStat({ color, label, value, unit, delay = 0 }: { color: string; lab
   )
 }
 
+/** Photo meals store their captured image URI in meta; everything else falls back to the brand chip. */
+export function mealPhotoUri(entry: NutritionEntry): string | null {
+  const uri = entry.meta && typeof entry.meta === 'object' ? (entry.meta as { photoUri?: unknown }).photoUri : null
+  return typeof uri === 'string' && uri.length > 0 ? uri : null
+}
+
 /** Single meal row with real brand logo. Taps into the edit screen. */
 export function MealRow({ entry, last = false }: { entry: NutritionEntry; last?: boolean }) {
   const router = useRouter()
+  const photoUri = mealPhotoUri(entry)
   return (
     <Pressable accessibilityRole="button" testID={`meal-${entry.id}`} onPress={() => router.push(`/meal/${entry.id}`)} style={[styles.foodRow, last && styles.foodRowLast]}>
-      <BrandChip platform={entry.platform} />
+      {photoUri ? (
+        <Image source={{ uri: photoUri }} style={styles.mealThumb} />
+      ) : (
+        <BrandChip platform={entry.platform} />
+      )}
       <View style={styles.foodInfo}>
         <Text style={styles.foodName} numberOfLines={1}>{entry.name}{entry.items.length > 1 ? ` +${entry.items.length - 1} more` : ''}</Text>
         <Text style={styles.foodMeta} numberOfLines={1}>{entry.restaurant ?? 'Logged meal'}{entry.items.length > 1 ? `  ·  ${entry.items.length} items` : ''}{entry.confidence < 0.9 ? '  ·  ~estimate' : ''}</Text>
@@ -114,6 +134,7 @@ export function SourcePills() {
 /** Big full-width trace card for one walk/run. Tappable into the detail screen. */
 export function TraceCard({ activity, index = 0 }: { activity: Activity; index?: number }) {
   const router = useRouter()
+  const rhythm = isRunningSessionResult(activity.meta?.runningSession) ? activity.meta.runningSession : null
   return (
     <Pressable accessibilityRole="button" testID={`exercise-${activity.id}`} onPress={() => router.push(`/activity/${activity.id}`)}>
       <AnimatedCard index={index} style={styles.traceCard}>
@@ -121,7 +142,7 @@ export function TraceCard({ activity, index = 0 }: { activity: Activity; index?:
         <View style={styles.traceMetaRow}>
           <View style={styles.traceTextCol}>
             <Text style={styles.traceTitle}>{activity.title}</Text>
-            <Text style={styles.traceMeta}>{dateLabel(activity.startedAt)}{activity.distanceM != null ? ` · ${(activity.distanceM / 1000).toFixed(1)} km` : ''} · {formatDuration(activity.durationS)}</Text>
+            <Text style={styles.traceMeta}>{dateLabel(activity.startedAt)}{activity.distanceM != null ? ` · ${(activity.distanceM / 1000).toFixed(1)} km` : ''} · {formatDuration(activity.durationS)}{rhythm?.averageCadenceSpm != null ? ` · ${rhythm.averageCadenceSpm} steps/min` : ''}</Text>
           </View>
           <Text style={styles.tracePoints}>{activity.points}<Text style={styles.tracePointsUnit}> pts</Text></Text>
         </View>
@@ -176,21 +197,25 @@ export function CoachCard() {
   )
 }
 
-export function DevTools({ onClearSeed, onClear, onProbeHealthConnect, onSyncHealthConnect, healthConnectStatus, azureConfig, onSaveAzureConfig, realtimeConfig, onSaveRealtimeConfig }: {
+export function DevTools({ onClearSeed, onClear, onProbeHealthConnect, onSyncHealthConnect, healthConnectStatus, geminiConfig, onSaveGeminiConfig, realtimeConfig, onSaveRealtimeConfig }: {
   onClearSeed: () => void
   onClear: () => void
   onProbeHealthConnect: () => Promise<HealthConnectProbe>
   onSyncHealthConnect: () => Promise<HealthConnectSyncResult>
   healthConnectStatus: SourceSyncStatus | null
-  azureConfig?: AzureConfig
-  onSaveAzureConfig?: (config: AzureConfig) => void
+  geminiConfig?: GeminiConfig
+  onSaveGeminiConfig?: (config: GeminiConfig) => void
   realtimeConfig?: RealtimeConfig
   onSaveRealtimeConfig?: (config: RealtimeConfig) => void
 }) {
-  const [endpoint, setEndpoint] = useState(azureConfig?.endpoint ?? '')
-  const [apiKey, setApiKey] = useState(azureConfig?.apiKey ?? '')
-  const [model, setModel] = useState(azureConfig?.model ?? '')
+  const [apiKey, setApiKey] = useState(geminiConfig?.apiKey ?? '')
+  const [model, setModel] = useState(geminiConfig?.model ?? '')
   const [realtimeApiKey, setRealtimeApiKey] = useState(realtimeConfig?.apiKey ?? '')
+  useEffect(() => {
+    setApiKey(geminiConfig?.apiKey ?? '')
+    setModel(geminiConfig?.model ?? '')
+  }, [geminiConfig])
+  useEffect(() => { setRealtimeApiKey(realtimeConfig?.apiKey ?? '') }, [realtimeConfig])
   const [probe, setProbe] = useState<HealthConnectProbe | null>(null)
   const [sync, setSync] = useState<HealthConnectSyncResult | null>(null)
   const [healthError, setHealthError] = useState<string | null>(null)
@@ -227,23 +252,93 @@ export function DevTools({ onClearSeed, onClear, onProbeHealthConnect, onSyncHea
         {probe ? <View style={styles.probeReport}>{probe.rows.map((row) => <Text key={row.label} style={styles.healthReport}>{row.label}: {row.error ? `error: ${row.error}` : row.unavailable ? 'permission not granted' : `${row.count} · ${row.dateRange ? `${dateLabel(row.dateRange.start)} – ${dateLabel(row.dateRange.end)}` : 'no records'}${row.routePoints !== undefined ? ` · ${row.routePoints} GPS points` : ''}${row.skippedDays?.length ? ` · ${row.skippedDays.length} corrupt day(s) skipped` : ''}`}</Text>)}</View> : null}
         {healthError ? <Text style={styles.healthError}>{healthError}</Text> : null}
       </View>
-      {azureConfig && onSaveAzureConfig ? (
+      {geminiConfig && onSaveGeminiConfig ? (
         <View style={styles.azureFields}>
-          <Text style={styles.azureLabel}>Azure deploymentless override</Text>
-          <TextInput value={endpoint} onChangeText={setEndpoint} autoCapitalize="none" autoCorrect={false} placeholder="Azure endpoint" placeholderTextColor={colors.textFaint} style={styles.azureInput} />
-          <TextInput value={apiKey} onChangeText={setApiKey} autoCapitalize="none" autoCorrect={false} placeholder="Azure API key" placeholderTextColor={colors.textFaint} style={styles.azureInput} />
+          <Text style={styles.azureLabel}>Gemini model override</Text>
+          <TextInput secureTextEntry value={apiKey} onChangeText={setApiKey} autoCapitalize="none" autoCorrect={false} placeholder="Gemini API key" placeholderTextColor={colors.textFaint} style={styles.azureInput} />
           <TextInput value={model} onChangeText={setModel} autoCapitalize="none" autoCorrect={false} placeholder="Model name" placeholderTextColor={colors.textFaint} style={styles.azureInput} />
-          <Pressable accessibilityRole="button" onPress={() => onSaveAzureConfig({ endpoint, apiKey, model })} style={styles.azureSave}><Text style={styles.azureSaveText}>Save Azure override</Text></Pressable>
+          <Pressable accessibilityRole="button" onPress={() => onSaveGeminiConfig({ apiKey, model })} style={styles.azureSave}><Text style={styles.azureSaveText}>Save Gemini override</Text></Pressable>
         </View>
       ) : null}
       {realtimeConfig && onSaveRealtimeConfig ? (
         <View style={styles.azureFields}>
-          <Text style={styles.azureLabel}>Session voice coach (Azure Realtime: {realtimeConfig.resource} / {realtimeConfig.deployment})</Text>
-          <TextInput value={realtimeApiKey} onChangeText={setRealtimeApiKey} autoCapitalize="none" autoCorrect={false} placeholder="Realtime API key" placeholderTextColor={colors.textFaint} style={styles.azureInput} />
+          <Text style={styles.azureLabel}>Session voice coach (Gemini Live: {realtimeConfig.model})</Text>
+          <TextInput secureTextEntry value={realtimeApiKey} onChangeText={setRealtimeApiKey} autoCapitalize="none" autoCorrect={false} placeholder="Realtime API key" placeholderTextColor={colors.textFaint} style={styles.azureInput} />
           <Pressable accessibilityRole="button" onPress={() => onSaveRealtimeConfig({ ...realtimeConfig, apiKey: realtimeApiKey })} style={styles.azureSave}><Text style={styles.azureSaveText}>Save realtime key</Text></Pressable>
         </View>
       ) : null}
+      <GmailSyncTool />
       <Text style={styles.devNote}>Test data only. Real sources (Gmail order scanning, photo food logging, GPS run tracking, Health Connect) plug into the same tables.</Text>
+    </View>
+  )
+}
+
+/** Connects the configured test account and imports its recent food-delivery orders. */
+export function GmailSyncTool() {
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState<string | null>(null)
+  const [report, setReport] = useState<GmailSyncResult | null>(null)
+  const [request, , promptAsync] = Google.useAuthRequest({
+    androidClientId: GMAIL_ANDROID_CLIENT_ID,
+    redirectUri: GMAIL_REDIRECT_URI,
+    scopes: GMAIL_SCOPES,
+    prompt: AuthSession.Prompt.Consent,
+    extraParams: { access_type: 'offline' },
+    shouldAutoExchangeCode: false,
+  })
+
+  async function syncWithToken(token: string): Promise<void> {
+    try {
+      const db = await getDb()
+      const result = await syncGmailOrders(db, token)
+      setReport(result)
+      setStatus(`Scanned ${result.scanned} emails · ${result.foodOrders} food orders · ${result.imported} new meals${result.duplicates ? ` · ${result.duplicates} already imported` : ''}.`)
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Gmail sync failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function runSync(): Promise<void> {
+    setBusy(true)
+    setStatus(null)
+    setReport(null)
+    const token = await ensureGmailAccessToken()
+    if (token) {
+      await syncWithToken(token)
+      return
+    }
+
+    setStatus('Opening Google sign-in…')
+    if (!request?.state || !request.codeVerifier) {
+      setBusy(false)
+      setStatus('Google sign-in is still preparing. Try again.')
+      return
+    }
+    await storePendingGmailAuth({ state: request.state, codeVerifier: request.codeVerifier })
+    const result = await promptAsync()
+    if (result.type === 'cancel' || result.type === 'dismiss') {
+      setBusy(false)
+      setStatus('Google sign-in was cancelled.')
+    } else if (result.type === 'error') {
+      setBusy(false)
+      setStatus(result.error?.message ?? 'Google sign-in failed.')
+    }
+  }
+
+  return (
+    <View style={styles.azureFields}>
+      <Text style={styles.azureLabel}>Gmail food-order sync (last 30 days)</Text>
+      <Text style={styles.healthReport}>Connect your Google account, then scan recent Gmail receipts from supported food-delivery services.</Text>
+      <View style={styles.devRow}>
+        <Pressable accessibilityRole="button" testID="gmail-sync" disabled={busy || !request} onPress={() => void runSync()} style={styles.devButton}>
+          <Text style={styles.devButtonText}>{busy ? 'Connecting…' : 'Connect and sync Gmail'}</Text>
+        </Pressable>
+      </View>
+      {busy ? <ActivityIndicator color={colors.orange} /> : null}
+      {status ? <Text style={styles.healthReport}>{status}</Text> : null}
+      {report ? <Text style={styles.healthReport}>{report.imported} meals imported · {report.skipped} skipped.</Text> : null}
     </View>
   )
 }
@@ -257,10 +352,11 @@ const styles = StyleSheet.create({
   heroStatSep: { width: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginVertical: 2 },
   heroLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   heroDot: { width: 6, height: 6, borderRadius: 3 },
-  heroLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 1.4 },
+  heroLabel: { fontSize: 10, fontWeight: '600', letterSpacing: 1 },
   heroValue: { marginTop: 6, color: colors.text, fontSize: 22, fontWeight: '700' },
   heroUnit: { marginTop: 2, color: colors.textDim, fontSize: 11 },
   foodRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  mealThumb: { width: 44, height: 44, borderRadius: 12, backgroundColor: colors.cardAlt },
   foodRowLast: { borderBottomWidth: 0 },
   foodInfo: { flex: 1, marginLeft: 12, paddingRight: 10 },
   foodName: { color: colors.text, fontSize: 15, fontWeight: '600' },
@@ -277,21 +373,21 @@ const styles = StyleSheet.create({
   traceHolder: { paddingBottom: 6 },
   traceMetaRow: { flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 4, marginTop: 8 },
   traceTextCol: { flex: 1, paddingRight: 12 },
-  traceTitle: { color: colors.text, fontSize: 20, fontWeight: '700', letterSpacing: -0.2 },
+  traceTitle: { color: colors.text, fontSize: 16, fontWeight: '600', letterSpacing: -0.1 },
   traceMeta: { marginTop: 4, color: colors.textDim, fontSize: 13 },
-  tracePoints: { color: colors.orange, fontSize: 20, fontWeight: '800' },
+  tracePoints: { color: colors.text, fontSize: 17, fontWeight: '600', fontVariant: ['tabular-nums'] },
   tracePointsUnit: { fontSize: 11, fontWeight: '600', color: colors.textDim },
   yogaRow: { marginBottom: 12, flexDirection: 'row', alignItems: 'center', padding: 14 },
   yogaGlyphBox: { width: 40, height: 40, borderRadius: 12, backgroundColor: '#101a13', alignItems: 'center', justifyContent: 'center' },
   yogaInfo: { flex: 1, marginLeft: 14 },
   insightScroll: { paddingRight: 18 },
-  heroLauncher: { backgroundColor: colors.lime, minHeight: 200, justifyContent: 'space-between', borderWidth: 0 },
-  heroIndex: { color: '#29411d', fontSize: 10, fontWeight: '900', letterSpacing: 1.8 },
-  heroTitle: { marginTop: 22, color: '#09110c', fontSize: 28, fontWeight: '500' },
-  heroDescription: { marginTop: 8, color: '#2d3a30', fontSize: 14, lineHeight: 21 },
-  startRow: { marginTop: 22, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#88b33f', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  startText: { color: '#09110c', fontSize: 12, fontWeight: '900', letterSpacing: 1.5 },
-  arrow: { color: '#09110c', fontSize: 24 },
+  heroLauncher: { backgroundColor: colors.card, minHeight: 176, justifyContent: 'space-between', borderWidth: 1, borderColor: colors.border },
+  heroIndex: { color: colors.lime, fontSize: 10, fontWeight: '700', letterSpacing: 1.6 },
+  heroTitle: { marginTop: 20, color: colors.text, fontSize: 22, fontWeight: '600', letterSpacing: -0.2 },
+  heroDescription: { marginTop: 8, color: '#a9a9b1', fontSize: 14, lineHeight: 21 },
+  startRow: { marginTop: 20, paddingTop: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  startText: { color: colors.text, fontSize: 12, fontWeight: '600', letterSpacing: 1 },
+  arrow: { color: colors.lime, fontSize: 20 },
   devRow: { flexDirection: 'row', gap: 10 },
   devButton: { flex: 1, borderWidth: 1, borderColor: colors.border, borderRadius: radii.button, paddingVertical: 12, alignItems: 'center' },
   devButtonText: { color: '#d5d5da', fontSize: 13, fontWeight: '600' },

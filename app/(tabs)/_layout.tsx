@@ -1,6 +1,6 @@
 import { Tabs } from 'expo-router'
 import { StyleSheet } from 'react-native'
-import { Icon } from '../../src/dashboard/icons'
+import { Icon, ParaMark } from '../../src/dashboard/icons'
 import { colors } from '../../src/dashboard/theme'
 
 export default function TabsLayout() {
@@ -18,7 +18,7 @@ export default function TabsLayout() {
     >
       <Tabs.Screen
         name="index"
-        options={{ title: 'Home', tabBarIcon: ({ color }) => <Icon name="home" color={color} size={22} /> }}
+        options={{ title: 'Para', tabBarIcon: ({ color, focused }) => <ParaMark size={24} color={focused ? colors.orange : colors.cardAlt} inverse={color} /> }}
       />
       <Tabs.Screen
         name="food"
@@ -26,11 +26,11 @@ export default function TabsLayout() {
       />
       <Tabs.Screen
         name="exercise"
-        options={{ title: 'Exercise', tabBarIcon: ({ color }) => <Icon name="barbell" color={color} size={22} /> }}
+        options={{ title: 'Move', tabBarIcon: ({ color }) => <Icon name="barbell" color={color} size={22} /> }}
       />
       <Tabs.Screen
         name="wellbeing"
-        options={{ title: 'Wellbeing', tabBarIcon: ({ color }) => <Icon name="moon" color={color} size={22} /> }}
+        options={{ title: 'Body', tabBarIcon: ({ color }) => <Icon name="moon" color={color} size={22} /> }}
       />
     </Tabs>
   )

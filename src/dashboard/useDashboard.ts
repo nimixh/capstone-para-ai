@@ -2,7 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useCallback, useState } from 'react'
 import { SESSION_HISTORY_KEY as SESSION_RESULT_HISTORY_KEY, parseDashboardHistory, type SessionResult } from '../../shared/sessionProtocol'
 import { getDb } from '../db/database'
-import { clearAllData, clearSeedData, getSourceSyncStatus, importLegacySessions, loadDashboard, type DashboardData, type SourceSyncStatus } from '../db/records'
+import { clearAllData, clearSeedData, ensureSeedData, getSourceSyncStatus, importLegacySessions, loadDashboard, type DashboardData, type SourceSyncStatus } from '../db/records'
+import { generateSeedData } from '../domain/health'
 import { SESSION_HISTORY_KEY as SESSION_SUMMARY_HISTORY_KEY, parseSessionHistory, type SessionSummary } from '../domain/sessionStats'
 import { probeHealthConnect, syncHealthConnect, type HealthConnectProbe, type HealthConnectSyncResult } from '../healthConnect'
 
@@ -52,6 +53,7 @@ export function useDashboard() {
       await importLegacySessions(db, [...legacyResults, ...legacySummaries.map(legacySummaryToResult)])
       await AsyncStorage.setItem(LEGACY_IMPORT_KEY, '1')
     }
+    await ensureSeedData(db, generateSeedData(Date.now()))
     const [dashboard, status] = await Promise.all([
       loadDashboard(db, Date.now(), DASHBOARD_DAYS),
       getSourceSyncStatus(db, 'health_connect'),

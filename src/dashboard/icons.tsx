@@ -1,5 +1,5 @@
 import type { ColorValue } from 'react-native'
-import { Image, View } from 'react-native'
+import { Image, Text, View } from 'react-native'
 import Svg, { Circle, Path } from 'react-native-svg'
 import { colors } from './theme'
 
@@ -48,6 +48,15 @@ const ICON_PATHS = {
 }
 
 export type IconName = keyof typeof ICON_PATHS
+
+/** Para's compact product mark for app chrome, navigation, and branded actions. */
+export function ParaMark({ size = 36, color = colors.orange, inverse = '#171009' }: { size?: number; color?: ColorValue; inverse?: ColorValue }) {
+  return (
+    <View style={{ width: size, height: size, borderRadius: size * 0.28, backgroundColor: color, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '-4deg' }] }}>
+      <Text style={{ color: inverse, fontSize: size * 0.43, lineHeight: size * 0.48, fontWeight: '900', letterSpacing: -size * 0.04 }}>p/</Text>
+    </View>
+  )
+}
 
 /** Generic glyph icon (Ionicons paths). */
 export function Icon({ name, color = colors.text, size = 22 }: { name: IconName; color?: ColorValue; size?: number }) {

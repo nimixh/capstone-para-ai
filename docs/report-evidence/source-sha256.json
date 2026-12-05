@@ -1,0 +1,13 @@
+{
+  "app/track.tsx": "f5ef93ea759d98460d8e314687557f1835aa38b01b3a4a84af3bcea60c4ba246",
+  "web/src/RunApp.tsx": "92d12e1e931494fe4f07c9272169696320a50a94488b465ec5e70ad1122cd6c1",
+  "web/src/run.css": "f79854f00f7481982e2cb9edddf9c6ad490740fe583daf82d7669c9dce987c42",
+  "src/domain/runCadence.ts": "59a84d8b1622235fd9b23b2f2dc3dab6198a5c7405d4362a2547706f700b79e8",
+  "web/src/poseFrame.ts": "79f273034178eae9479d5822b2d06fab547ab4a51800abffbd7ad38ac0910411",
+  "web/src/geminiLive.ts": "8755d41a3e5240ed845569e7b8eb3e08524f67b2712c1b2d0affdb772c2de1cf",
+  "src/db/database.ts": "a08987155604752fe8b07c49498f6ac448a60dd925dd87fcdb2c3b31ccd511f4",
+  "src/db/records.ts": "2dc696611e6261ab708085644cdff7b3306afaf3a7b9d937c92b225be59b3ed3",
+  "src/coach/agent.ts": "2e26aa60126e79313716b9011d67a8ed5294ada236816284f6f020296d127a93",
+  "shared/runProtocol.ts": "eb5c3871d983720bf7ae528dc515c2f2b1c248945d2637593510108b8e8c86ae",
+  "assets/session/sessionHtml.ts": "32fd7afcaae3900abbec00ae404de4d6f88022dbdb78a4a29595fca92b235f08"
+}

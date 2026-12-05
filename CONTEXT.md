@@ -1,11 +1,11 @@
-# AI Yoga Coaching
+# AI Movement Coaching
 
-This context describes a non-medical, camera-and-voice yoga coaching experience for people practicing at home.
+This context describes non-medical, camera-and-voice yoga and running-in-place coaching for people practicing at home.
 
 ## Language
 
 **Practitioner**:
-A generally healthy adult who uses the product for beginner-to-intermediate yoga practice at home.
+A generally healthy adult who uses the product for yoga or running-in-place practice at home.
 _Avoid_: Patient, athlete, subject
 
 **Yoga Coaching Session**:
@@ -17,7 +17,7 @@ A curated sequence of yoga poses and transitions intended to be completed within
 _Avoid_: Program, workout plan
 
 **Camera Preview**:
-An explicitly enabled period outside a Yoga Coaching Session in which camera output and ephemeral local pose sensing help the Practitioner frame themselves without producing Pose Events, Coach Context, voice interaction, or retained data.
+An explicitly enabled period outside a Yoga Coaching Session or Running Coaching Session in which camera output and ephemeral local pose sensing help the Practitioner frame themselves without producing Pose Events, Coach Context, voice interaction, or retained data.
 _Avoid_: Session, recording
 
 **Wellness Coaching**:
@@ -41,11 +41,11 @@ A meaningful lifecycle change in a Pose Observation or Pose Deviation that may i
 _Avoid_: Frame update, coaching instruction
 
 **Coach Context**:
-A coalesced summary of the current Yoga Coaching Session, Pose Observation, and active Pose Deviations made available for coaching between Pose Events.
+A coalesced summary of a coaching session, including confidence-qualified pose or cadence observations, made available for grounded coaching.
 _Avoid_: Camera feed, event history
 
 **Session Outcome**:
-The terminal reason a Yoga Coaching Session finished, distinguishing completion, Practitioner choice, discomfort, setup or sensing failure, and unrecoverable interruption.
+The terminal reason a Yoga Coaching Session or Running Coaching Session finished, distinguishing completion, Practitioner choice, discomfort, setup or sensing failure, and unrecoverable interruption.
 _Avoid_: Progress score, diagnosis
 
 **Coaching Cue**:
@@ -63,3 +63,16 @@ _Avoid_: API endpoint, command
 **Seed Data**:
 The deterministic, generated demo dataset that stands in for real health data behind a dev toggle, so the app remains demoable without live data sources.
 _Avoid_: Test fixtures, mock data in production paths
+
+
+**Running Coaching Session**:
+An explicitly started period of running in place with camera-derived rhythm estimates, a target beat, and conservative spoken pacing guidance.
+_Avoid_: VO2 max test, outdoor GPS run
+
+**Estimated Cadence**:
+A confidence-qualified estimate of alternating steps per minute during a Running Coaching Session.
+_Avoid_: Speed, distance pace, ground-truth step count
+
+**Target Rhythm**:
+A Practitioner-selected cadence and optional gradual progression, expressed as steps per minute and an audible beat.
+_Avoid_: Prescribed pace, fitness score

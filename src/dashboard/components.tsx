@@ -59,10 +59,10 @@ export function SectionTitle({ title, detail, onPress }: { title: string; detail
   return onPress ? <Pressable accessibilityRole="button" onPress={onPress}>{inner}</Pressable> : inner
 }
 
-/** Card wrapper with staggered spring entrance. */
+/** Card wrapper with a calm, non-bouncy entrance — springs read as "wobbly" in a health app. */
 export function AnimatedCard({ index = 0, children, style }: { index?: number; children: React.ReactNode; style?: object }) {
   return (
-    <Animated.View entering={FadeInDown.delay(80 + index * 70).springify().damping(16)} style={[styles.card, style]}>
+    <Animated.View entering={FadeInDown.duration(240).delay(Math.min(index * 40, 320))} style={[styles.card, style]}>
       {children}
     </Animated.View>
   )
@@ -82,12 +82,12 @@ export function InsightCard({ insight, width }: { insight: Insight; width: numbe
 const styles = StyleSheet.create({
   countUpReset: { padding: 0, margin: 0, borderWidth: 0, backgroundColor: 'transparent' },
   chip: { width: 36, height: 36, borderRadius: radii.chip, alignItems: 'center', justifyContent: 'center' },
-  sectionRow: { marginTop: 30, marginBottom: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
-  sectionTitle: { color: colors.text, fontSize: 22, fontWeight: '700', letterSpacing: -0.3 },
-  sectionDetail: { color: colors.textDim, fontSize: 13 },
-  card: { backgroundColor: colors.card, borderRadius: radii.card, padding: 20, borderWidth: 1, borderColor: colors.border },
+  sectionRow: { marginTop: 28, marginBottom: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+  sectionTitle: { color: colors.textDim, fontSize: 13, fontWeight: '700', letterSpacing: 0.9, textTransform: 'uppercase' },
+  sectionDetail: { color: colors.textFaint, fontSize: 13 },
+  card: { backgroundColor: colors.card, borderRadius: radii.card, padding: 18, borderWidth: 1, borderColor: colors.border },
   insightCard: { backgroundColor: colors.card, borderRadius: radii.card, padding: 18, marginRight: 12, borderWidth: 1, borderColor: colors.border },
-  insightCategory: { fontSize: 10, fontWeight: '800', letterSpacing: 1.6 },
+  insightCategory: { fontSize: 10, fontWeight: '600', letterSpacing: 1.1 },
   insightTitle: { marginTop: 8, color: colors.text, fontSize: 17, fontWeight: '600' },
   insightBody: { marginTop: 8, color: '#a9a9b1', fontSize: 13, lineHeight: 20 },
 })

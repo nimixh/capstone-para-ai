@@ -1,0 +1,84 @@
+
+> yoga-coach-native-prototype@0.1.0 test
+> npm run test:domain && npm run test:gemini
+
+
+> yoga-coach-native-prototype@0.1.0 test:domain
+> DOMAIN_TEST_DIST="${DOMAIN_TEST_DIST:-.domain-test-dist}" && rm -rf "$DOMAIN_TEST_DIST" && tsc --project tsconfig.domain-tests.json --outDir "$DOMAIN_TEST_DIST" && node --test "$DOMAIN_TEST_DIST"/test/domain/*.test.js
+
+✔ coach cannot begin without consent or bypass the device-local hold gate (1.94306ms)
+✔ voice may only advance a completed target and may pause or resume the routine (0.421804ms)
+✔ same source and external id is an upsert, not a duplicate (2.202859ms)
+✔ matches activities exactly ten minutes apart but not farther (0.584491ms)
+✔ matches distances within the fifteen percent boundary (0.375908ms)
+✔ treats run, walk, and hike as compatible activity types (0.503949ms)
+✔ uses source precedence, then earlier start time, to resolve survivors (0.610319ms)
+✔ startOfDay returns local midnight and lastNDays is ascending ending today (1.847591ms)
+✔ mulberry32 is deterministic (0.600321ms)
+✔ generateRoute stays inside normalized bounds (1.098178ms)
+✔ generateSeedData covers 14 days and today has data (5.567767ms)
+✔ aggregations bucket by day correctly (2.4687ms)
+✔ Health Connect exercise types map to the dashboard activity vocabulary (1.913865ms)
+✔ Health Connect mappers preserve native IDs, provenance, and real route coordinates (2.981827ms)
+✔ Health Connect heart-rate records flatten to idempotent per-sample rows (0.992219ms)
+✔ duplicate step origins resolve per local day: higher total wins, ties keep Samsung Health (30.752666ms)
+✔ classifies target profile samples (3.526132ms)
+✔ tracks persistent evidence (2.280706ms)
+✔ a complete standing landmark frame cannot match the Chair target profile (6.03651ms)
+✔ converts a confident 33-landmark Chair observation for the target profile (0.834462ms)
+✔ a target profile requires confident values for every required rule (0.782073ms)
+✔ routine uses five-second holds and skips setup Mountain in round two (2.576063ms)
+✔ stationary full-body tracking and small jitter do not invent steps (13.076491ms)
+✔ alternating foot lifts estimate 120 steps/min and count both feet (6.716762ms)
+✔ a fixed camera perspective bias cannot repeatedly count a stationary foot (2.819201ms)
+✔ cropped or uncertain ankles suppress cadence and reset the movement window (5.653429ms)
+✔ stopping movement clears the displayed cadence even when the camera stays visible (4.065768ms)
+✔ a stalled camera cannot leave a stale pace on screen (1.75705ms)
+✔ pause/reset retains the step total and does not include the paused gap in cadence (2.933926ms)
+✔ target progression is opt-in, gradual, and capped (0.355149ms)
+✔ pacing bands distinguish missing evidence, slow cadence, target rhythm and overspeed (0.250472ms)
+✔ summary excludes unmeasured or low-confidence intervals from pacing percentages (0.567309ms)
+✔ running bridge accepts a valid aggregate and rejects malformed or unrelated results (0.576066ms)
+✔ accepts a valid web session result and rejects unrelated messages (3.518147ms)
+✔ dashboard history keeps only valid versioned session results (0.73772ms)
+✔ maps optional session summary and pose events into activity metadata (0.562009ms)
+✔ finishes and summarizes holds (3.436273ms)
+✔ parses valid capped history and rejects malformed data (2.600709ms)
+ℹ tests 38
+ℹ suites 0
+ℹ pass 38
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 204.097929
+
+> yoga-coach-native-prototype@0.1.0 test:gemini
+> node --test web/test/*.test.mjs
+
+✔ camera startup explicitly requires portrait capture, rather than only suggesting a size (1.189951ms)
+✔ a landscape Android stream is corrected at the track before it reaches preview or inference (0.314793ms)
+✔ failure to apply portrait constraints releases the camera (1.241819ms)
+✔ PCM uses little endian signed 16-bit samples and preserves amplitude (2.357491ms)
+✔ 48 kHz microphone input is downsampled to 16 kHz (2.61735ms)
+✔ spoken stop and discomfort take the immediate session-end path (0.477099ms)
+✔ Live dispatches consent tools, returns results, transcribes, streams PCM, and releases resources (5.193382ms)
+✔ interruption stops queued audio; spoken stop closes without sending on the closed socket (2.849878ms)
+✔ cancelled tool calls never execute; unknown tools are rejected (1.122695ms)
+✔ connection failures release the mic and redact transport errors (1.354912ms)
+✔ running mode offers running controls and sends cadence context without yoga prompts (1.579215ms)
+✔ beat scheduling skips missed beats instead of replaying a burst after camera stalls (1.769403ms)
+✔ pausing during audio startup cannot start a late metronome (0.278575ms)
+✔ local preview recognizes full-body Mountain and produces a score before any session lifecycle (1.929214ms)
+✔ cropped knees and ankles are explained, never counted as a recognized Mountain (1.453708ms)
+✔ one unmeasurable required feature makes the profile score unavailable (0.295277ms)
+✔ losing full-body evidence immediately clears recognition despite smoothing from a good frame (0.407908ms)
+✔ missing body and low-confidence wrists give actionable setup feedback (0.353817ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 544.076863

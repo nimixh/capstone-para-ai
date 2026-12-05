@@ -1,0 +1,137 @@
+% Original project report. Structure follows TIET's 2 December 2026 template.
+% Print typography follows the separately supplied Report Format Guidelines.
+\documentclass[12pt,a4paper,oneside]{report}
+\usepackage{fontspec}
+\setmainfont{times.ttf}[Path=/run/media/nimish/OS/Windows/Fonts/,BoldFont=timesbd.ttf,ItalicFont=timesi.ttf,BoldItalicFont=timesbi.ttf]
+\usepackage[a4paper,left=1.5in,right=1in,top=1in,bottom=1in]{geometry}
+\usepackage{setspace,graphicx,booktabs,longtable,tabularx,array,multirow}
+\usepackage{amsmath,amssymb,tikz,pgfplots,float,caption,titlesec,tocloft,enumitem,needspace,pdfpages}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds}
+\pgfplotsset{compat=1.18}
+\usepackage[hidelinks,breaklinks]{hyperref}
+\usepackage{xurl}
+\usepackage{etoolbox}
+\patchcmd{\thebibliography}{\chapter*{\bibname}}{}{}{}
+\makeatletter
+\pretocmd{\l@chapter}{\needspace{4\baselineskip}}{}{}
+\makeatother
+\hypersetup{pdftitle={Personalised Health Monitoring with AI},pdfauthor={CPG 2026-281},pdfsubject={End-Semester Capstone Project Report, December 2026}}
+\onehalfspacing
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\setlength{\emergencystretch}{2em}
+\hyphenation{MediaPipe Gemini SQLite WebView ToolLoopAgent TypeScript}
+\raggedbottom
+\widowpenalty=10000
+\clubpenalty=10000
+\displaywidowpenalty=10000
+\pagestyle{plain}
+\newcommand{\chapterprefix}{}
+\titleformat{\chapter}[display]{\normalfont\bfseries\fontsize{16}{20}\selectfont\raggedleft}{}{0pt}{\chapterprefix\thechapter\quad}[{\vspace{9pt}\titlerule[1.8pt]}]
+\titleformat{name=\chapter,numberless}[display]{\normalfont\bfseries\fontsize{16}{20}\selectfont\raggedleft}{}{0pt}{}[{\vspace{9pt}\titlerule[1.8pt]}]
+\titlespacing*{\chapter}{0pt}{-10pt}{20pt}
+\titleformat{\section}{\normalfont\fontsize{14}{18}\selectfont\bfseries}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\normalfont\fontsize{14}{18}\selectfont\bfseries}{\thesubsection}{0.7em}{}
+\titleformat{\subsubsection}{\normalfont\fontsize{14}{18}\selectfont\bfseries}{\thesubsubsection}{0.7em}{}
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{3}
+\setlength{\tabcolsep}{4pt}
+\captionsetup{font={small,stretch=1},labelfont=bf}
+\DeclareCaptionFont{ten}{\fontsize{10}{12}\selectfont}
+\captionsetup{font={ten,stretch=1.5}}
+\setlist[itemize]{topsep=3pt,itemsep=2pt,leftmargin=1.6em}
+\setlist[enumerate]{topsep=3pt,itemsep=2pt,leftmargin=1.8em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\fronthead}[1]{\clearpage\phantomsection\addcontentsline{toc}{chapter}{#1}{\raggedleft\fontsize{16}{20}\selectfont\bfseries #1\par}\vspace{9pt}\hrule height1.8pt\vspace{20pt}}
+\newcommand{\code}[1]{\texttt{\small\detokenize{#1}}}
+\newcommand{\tablefont}{\fontsize{10}{12}\selectfont\setstretch{1.5}}
+\newcommand{\blank}{\rule{1.0in}{0.3pt}}
+\newcommand{\members}{102497027 & Nimish Badgujar & \\[15pt]\hline 102303642 & Ayush Chutani & \\[15pt]\hline 102316097 & Rishav Kumar & \\[15pt]\hline 102103383 & Atul Raj & \\[15pt]\hline 102483027 & Harnoor Singh Antall & \\[15pt]\hline}
+\tikzset{box/.style={draw,rounded corners=2pt,align=center,font=\fontsize{10}{12}\selectfont,minimum height=12mm,text width=35mm,fill=black!3},arrow/.style={-{Latex[length=2mm]},thick},lbl/.style={font=\fontsize{9}{11}\selectfont,align=center,fill=white}}
+\begin{document}
+\pagenumbering{gobble}
+\begin{titlepage}
+\centering
+\vspace*{0.1in}
+{\fontsize{18}{22}\selectfont\bfseries PERSONALISED HEALTH\\ MONITORING WITH AI\par}
+\vspace{17pt}
+{\fontsize{15}{19}\selectfont\bfseries Capstone Project Report\par End-Semester Evaluation\par}
+\vspace{20pt}
+{\bfseries Submitted by:\par}
+\vspace{5pt}
+{\bfseries (102497027) Nimish Badgujar\par (102303642) Ayush Chutani\par (102316097) Rishav Kumar\par (102103383) Atul Raj\par (102483027) Harnoor Singh Antall\par}
+\vspace{12pt}
+{\bfseries Bachelor of Engineering\par Computer Engineering / Computer Science and Engineering\par}
+\vspace{8pt}
+{\fontsize{14}{18}\selectfont\bfseries CPG 2026-281\par}
+\vspace{12pt}
+Under the Mentorship of\par
+{\bfseries Dr. Vinod K. Bhalla\par}
+Associate Professor, CSED\par
+\vspace{12pt}
+\includegraphics[width=1.45in,height=1.1in,keepaspectratio]{figures/tiet_logo.png}\par
+\vspace{12pt}
+{\bfseries Computer Science and Engineering Department\par Thapar Institute of Engineering and Technology, Patiala\par December 2026\par}
+\end{titlepage}
+\pagenumbering{roman}
+\fronthead{ABSTRACT}
+Personalised health monitoring requires more than a collection of activity totals. Records from different sources need consistent identity, uncertain estimates need visible qualification, and exercise guidance needs a clear relationship to what the device can observe. This project develops Para, an Android prototype that combines local health records, a conversational Coach Agent, nutrition entry, and camera-based movement coaching.
+
+The application uses React Native and Expo, with a versioned SQLite database for activities, metric samples, nutrition, goals, insights, and conversations. Health Connect and Gmail adapters map external records into this store. The Coach Agent uses schema-validated tools to retrieve records and perform application actions. The final implementation replaces the active Azure AI integration with Gemini for chat and structured parsing, and Gemini 4 Live for spoken interaction. A bundled WebView runs MediaPipe pose estimation locally. Yoga coaching uses confidence-qualified observations, Pose Events, and a controlled standing routine. A running-in-place extension estimates cadence from alternating lower-body movement, provides an audible target rhythm, and stores aggregate session results.
+
+Verification at the report cutoff comprises 56 passing automated tests, a deterministic cadence experiment, browser integration checks, and bounded physical Android observations. The physical yoga retest showed Mountain recognition, an advancing hold timer, a transition to Chair, and a saved session containing 14 Pose Events. Synthetic running input exercised pacing feedback, pause, and result generation; it does not establish real-world cadence accuracy. The work demonstrates an integrated coaching prototype with explicit measurement and lifecycle boundaries. Multi-device sensing accuracy, long-duration reliability, production credential handling, and controlled user-outcome evaluation remain future work.
+\fronthead{DECLARATION}
+We hereby declare that the design principles and working prototype described in the project entitled \textit{Personalised Health Monitoring with AI} represent the project work carried out in the Computer Science and Engineering Department, Thapar Institute of Engineering and Technology, Patiala, under the mentorship of Dr. Vinod K. Bhalla during the 2026 academic session. Sources of external ideas, software, and published research are identified in the report. The reported observations are distinguished from simulated inputs and proposed future work.
+
+\vspace{18pt}Date: \blank\par
+\vspace{18pt}
+{\tablefont\begin{tabularx}{\textwidth}{|P{0.95in}|Y|P{1in}|}\hline\textbf{Roll No.}&\textbf{Name}&\textbf{Signature}\\\hline\members\end{tabularx}}
+\vspace{30pt}
+\textit{Counter Signed By:}\par
+\vspace{24pt}
+Faculty Mentor: \blank\par
+Dr. Vinod K. Bhalla\par Associate Professor, CSED\par TIET, Patiala
+\fronthead{ACKNOWLEDGEMENT}
+We acknowledge Dr. Vinod K. Bhalla, Associate Professor in the Computer Science and Engineering Department, for mentoring this capstone project. We thank the department and the capstone coordinators for the evaluation framework and report guidance that helped organise the work.
+
+We acknowledge the maintainers of Expo, React Native, MediaPipe, SQLite, the AI SDK, and the other open-source libraries used in the prototype. Their documented interfaces enabled the project to concentrate on record integration, movement observations, session control, and verification.
+
+We also thank our families and peers for their support during the project. Responsibility for the implementation, interpretation of results, and limitations stated in this report remains with the project team.
+
+\vspace{25pt}Date: \blank\par\vspace{18pt}
+{\tablefont\begin{tabularx}{\textwidth}{|P{0.95in}|Y|P{1in}|}\hline\textbf{Roll No.}&\textbf{Name}&\textbf{Signature}\\\hline\members\end{tabularx}}
+\clearpage
+\renewcommand{\contentsname}{TABLE OF CONTENTS}
+\renewcommand{\listtablename}{LIST OF TABLES}
+\renewcommand{\listfigurename}{LIST OF FIGURES}
+\fronthead{TABLE OF CONTENTS}
+\makeatletter\@starttoc{toc}\makeatother
+\fronthead{LIST OF TABLES}
+\makeatletter\@starttoc{lot}\makeatother
+\fronthead{LIST OF FIGURES}
+\makeatletter\@starttoc{lof}\makeatother
+\fronthead{LIST OF ABBREVIATIONS}
+{\tablefont\renewcommand{\arraystretch}{1.0}\begin{tabularx}{\textwidth}{lY}\toprule
+AI & Artificial intelligence\\ API & Application programming interface\\ APK & Android application package\\ CPG & Capstone project group\\ CPU & Central processing unit\\ EMA & Exponential moving average\\ GPU & Graphics processing unit\\ GPS & Global positioning system\\ HC & Health Connect\\ JSON & JavaScript Object Notation\\ LLM & Large language model\\ PCM & Pulse-code modulation\\ PKCE & Proof Key for Code Exchange\\ QoS & Quality of service\\ RN & React Native\\ SDG & Sustainable Development Goal\\ SDK & Software development kit\\ SO & Student outcome\\ SPM & Steps per minute\\ SQL & Structured Query Language\\ SRS & Software requirements specification\\ UI & User interface\\ UML & Unified Modeling Language\\ VAD & Voice activity detection\\ WAL & Write-ahead logging\\ WASM & WebAssembly\\ WP & Mapping category denoted WP in the Capstone Portal\\\bottomrule\end{tabularx}}
+\clearpage\pagenumbering{arabic}
+\input{chapters-1-2}
+\input{chapters-3-4}
+\input{chapter-5}
+\input{chapters-6-7}
+\appendix
+\renewcommand{\chapterprefix}{APPENDIX~}
+\input{references}
+\chapter{PLAGIARISM REPORT}
+An institution-generated similarity report and AI-writing assessment are required for the final submission. No institutional similarity score or AI-writing score is asserted in this document.
+
+\vspace{20pt}
+\begin{center}\fbox{\parbox[c][2.5in][c]{0.88\textwidth}{\centering Official plagiarism and AI-writing assessment reports\\to be attached after the university check.}}\end{center}
+\clearpage
+\IfFileExists{portal-mapping.pdf}{\includepdf[pages=-,pagecommand={}]{portal-mapping.pdf}}{\thispagestyle{plain}{\raggedleft\fontsize{16}{20}\selectfont\bfseries PROJECT MAPPING AND COMPLIANCE\par}\vspace{9pt}\hrule height1.8pt\vspace{25pt}
+\textbf{CPG 2026-281}\par
+\textbf{Personalised Health Monitoring with AI}\par
+\vspace{24pt}
+\begin{center}\fbox{\parbox[c][3in][c]{0.88\textwidth}{\centering Reserved for the direct Capstone Portal printout\\of the mentor-approved SDG and WP mappings\\and the project's corresponding descriptions.\\[12pt]This reservation page is not the required portal printout.}}\end{center}
+\vfill The official portal printout must be the last page of the bound submission.}
+\end{document}

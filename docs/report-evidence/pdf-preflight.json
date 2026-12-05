@@ -1,0 +1,17 @@
+{
+  "pages": 75,
+  "chapters": 7,
+  "references": 17,
+  "tables": 21,
+  "figures": 11,
+  "uniqueReferencedFigureTableLabels": 32,
+  "printBoundaryExceptions": [],
+  "unresolvedMarkers": false,
+  "overfullBoxes": false,
+  "unresolvedReferences": false,
+  "shared12WordBodySequencesWithArgus": 0,
+  "shared12WordFullDocumentSequencesWithArgus": 95,
+  "bodyComparisonExcludes": "Front matter, contents/lists, bibliography and appendices",
+  "overlapCheckIsInstitutionalAssessment": false,
+  "pdfSha256": "57fd1566763e5d2927f4eefef5adb8ab8499e70f5f0a6f4a77cff8043548dad9"
+}

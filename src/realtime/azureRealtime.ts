@@ -24,9 +24,9 @@ function parseToolArguments(value: unknown): Record<string, unknown> | null { if
 
 /** Connects a device-local microphone to Azure Realtime GA over WebRTC. Credentials are only read from Expo public environment variables. */
 export async function connectAzureRealtime(options: ConnectOptions): Promise<AzureRealtimeClient> {
-  const resource = process.env.EXPO_PUBLIC_AZURE_OPENAI_RESOURCE
-  const deployment = process.env.EXPO_PUBLIC_AZURE_OPENAI_DEPLOYMENT
-  const apiKey = process.env.EXPO_PUBLIC_AZURE_OPENAI_API_KEY
+  const resource = process.env.EXPO_PUBLIC_AZURE_REALTIME_RESOURCE ?? process.env.EXPO_PUBLIC_AZURE_OPENAI_RESOURCE
+  const deployment = process.env.EXPO_PUBLIC_AZURE_REALTIME_DEPLOYMENT ?? process.env.EXPO_PUBLIC_AZURE_OPENAI_DEPLOYMENT
+  const apiKey = process.env.EXPO_PUBLIC_AZURE_REALTIME_API_KEY ?? process.env.EXPO_PUBLIC_AZURE_OPENAI_API_KEY
   if (!resource || !deployment || !apiKey) throw new Error('Azure Realtime environment values are not configured.')
   let closed = false
   // react-native-webrtc forwards audio keys to WebRTC even though its public

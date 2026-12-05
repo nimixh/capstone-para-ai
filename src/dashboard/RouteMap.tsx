@@ -17,6 +17,8 @@ type RouteMapProps = {
   onError: () => void
   height?: number
   variant?: 'inline' | 'hero'
+  /** Increment to replay the route draw-on animation on the live map. */
+  replayKey?: number
 }
 
 // Seeded routes are normalized x/y traces, not captured GPS coordinates. Place the demo
@@ -59,7 +61,7 @@ function toMapPoints(route: RoutePoint[]): MapPoint[] {
     })
 }
 
-export function RouteMap({ route, onError, height = 220, variant = 'inline' }: RouteMapProps) {
+export function RouteMap({ route, onError, height = 220, variant = 'inline', replayKey = 0 }: RouteMapProps) {
   const webView = useRef<WebView>(null)
   const mapRoute = useMemo(() => toMapPoints(route), [route])
   const routeMessage = useMemo(() => JSON.stringify({ type: 'route', route: mapRoute }), [mapRoute])
@@ -70,6 +72,11 @@ export function RouteMap({ route, onError, height = 220, variant = 'inline' }: R
   `, [routeMessage, variant])
 
   const postRoute = () => webView.current?.postMessage(routeMessage)
+  const postReplay = () => webView.current?.postMessage(JSON.stringify({ type: 'replay', durationMs: 2600 }))
+
+  useEffect(() => {
+    if (replayKey > 0) postReplay()
+  }, [replayKey])
 
   useEffect(() => {
     postRoute()

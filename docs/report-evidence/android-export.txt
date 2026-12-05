@@ -1,0 +1,37 @@
+env: load .env
+env: export EXPO_PUBLIC_AZURE_OPENAI_API_KEY EXPO_PUBLIC_AZURE_OPENAI_ENDPOINT EXPO_PUBLIC_AZURE_OPENAI_MODEL EXPO_PUBLIC_AZURE_REALTIME_API_KEY EXPO_PUBLIC_AZURE_REALTIME_DEPLOYMENT EXPO_PUBLIC_AZURE_REALTIME_RESOURCE EXPO_PUBLIC_GEMINI_API_KEY EXPO_PUBLIC_GEMINI_LIVE_MODEL EXPO_PUBLIC_GEMINI_MODEL
+Starting Metro Bundler
+
+| (node:877584) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+| (node:877584) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+Android Bundled 15999ms node_modules/expo-router/entry.js (2123 modules)
+
+› Assets (30):
+assets/brands/swiggy.png (15KB)
+assets/brands/zomato.png (23KB)
+assets/map/route-map.html (8.2KB)
+node_modules/@expo-google-fonts/material-symbols/400Regular/MaterialSymbols_400Regular.ttf (963KB)
+node_modules/expo-router/assets/arrow_down.png (9.5KB)
+node_modules/expo-router/assets/arrow_right.xml (307B)
+node_modules/expo-router/assets/checkmark.xml (312B)
+node_modules/expo-router/assets/error.png (469B)
+node_modules/expo-router/assets/file.png (138B)
+node_modules/expo-router/assets/forward.png (188B)
+node_modules/expo-router/assets/pkg.png (364B)
+node_modules/expo-router/assets/react-navigation/elements/back-icon-mask.png (653B)
+node_modules/expo-router/assets/react-navigation/elements/back-icon.png (4 variations | 152B)
+node_modules/expo-router/assets/react-navigation/elements/clear-icon.png (4 variations | 425B)
+node_modules/expo-router/assets/react-navigation/elements/close-icon.png (4 variations | 235B)
+node_modules/expo-router/assets/react-navigation/elements/search-icon.png (4 variations | 599B)
+node_modules/expo-router/assets/sitemap.png (465B)
+node_modules/expo-router/assets/unmatched.png (4.8KB)
+
+› android bundles (1):
+_expo/static/js/android/entry-ca1c353e5beee8c42dd0b58b73580bcd.hbc (8.4MB)
+
+› Files (1):
+metadata.json (2KB)
+
+Exported: /tmp/capstone-report-ui-export

@@ -1,0 +1,20 @@
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\contentsline {figure}{\numberline {4.1}{\ignorespaces Implemented component boundaries. The WebView returns session aggregates to the shell; camera video remains local.\relax }}{25}{figure.caption.13}%
+\contentsline {figure}{\numberline {4.2}{\ignorespaces Practitioner-facing use cases within the prototype.\relax }}{26}{figure.caption.14}%
+\contentsline {figure}{\numberline {4.3}{\ignorespaces Physical record entities. Only the declared conversation relationship is drawn as an inter-table relationship.\relax }}{28}{figure.caption.16}%
+\contentsline {figure}{\numberline {4.4}{\ignorespaces Conceptual movement-session lifecycle shared by the interaction design. Mode-specific runtime phases refine the active state.\relax }}{28}{figure.caption.17}%
+\contentsline {figure}{\numberline {4.5}{\ignorespaces Running data-flow sequence. Cloud speech is optional to the local measurement and beat loop.\relax }}{29}{figure.caption.18}%
+\contentsline {figure}{\numberline {4.6}{\ignorespaces Implemented running setup interface, captured in a browser with the camera disabled. The illustration is a framing aid.\relax }}{32}{figure.caption.19}%
+\contentsline {figure}{\numberline {4.7}{\ignorespaces Implemented active running interface driven by explicitly labelled synthetic landmarks. Displayed cadence and confidence are fixture outputs, not participant measurements.\relax }}{33}{figure.caption.20}%
+\addvspace {10\p@ }
+\contentsline {figure}{\numberline {5.1}{\ignorespaces Pseudocode corresponding to the implemented CadenceTracker and running loop.\relax }}{39}{figure.caption.23}%
+\contentsline {figure}{\numberline {5.2}{\ignorespaces Running summary from the synthetic browser interaction. Its numbers belong to a software fixture and do not measure a participant.\relax }}{41}{figure.caption.24}%
+\contentsline {figure}{\numberline {5.3}{\ignorespaces Saved activity after the bounded physical Android yoga retest: a 40-second ended session with Mountain/Chair hold records and 14 Pose Events. This does not establish completion of the full routine.\relax }}{42}{figure.caption.25}%
+\contentsline {figure}{\numberline {5.4}{\ignorespaces Deterministic landmark-input experiment. Missing estimates at startup and 48--52 seconds reflect unavailable evidence; this is not a human cadence-accuracy trial.\relax }}{47}{figure.caption.27}%
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }

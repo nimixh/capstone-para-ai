@@ -1,15 +1,20 @@
 import {
+  FEATURE_CONFIDENCE_MIN, POSE_RANGES, TARGET_PROFILES,
+  assessFraming, measurePoseFrame, landmarkConfidence, inRange, outsideRange, profileMatch,
+  type PoseName, type FeatureKey, type Feature, type Features, type Range,
+} from './poseFrame'
+import {
   FilesetResolver,
   PoseLandmarker,
   type NormalizedLandmark,
 } from '@mediapipe/tasks-vision'
 import { useEffect, useRef, useState } from 'react'
 import {
-  connectAzureRealtime,
-  type AzureRealtimeClient,
+  connectGeminiLive,
+  type GeminiLiveClient,
   type CoachToolCall,
   type RealtimeTraceEntry,
-} from './azureRealtime'
+} from './geminiLive'
 import {
   poseIntroduction,
   rankDeviations,
@@ -24,24 +29,21 @@ const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.0.1/was
 const MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'
 
-const BODY_LANDMARKS = [11, 12, 23, 24, 25, 26, 27, 28]
 const DELTA_LANDMARKS = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]
 const LEFT_LANDMARKS = new Set([11, 13, 15, 23, 25, 27, 29, 31])
 const LEAVE_TIMEOUT_MS = 30_000
 const POSE_STABILITY_MS = 900
 const DEVIATION_PERSISTENCE_MS = 850
 const DEVIATION_CHANGE_MS = 650
-const FEATURE_CONFIDENCE_MIN = 0.58
 const SPEECH_COOLDOWN_MS = 6_000
 const TARGET_ACQUISITION_GRACE_MS = 6_000
 // When bundled inside the native app, the session WebView injects
 // window.__YOGA_SESSION_CONFIG__ before page load (see app/session.tsx).
 // Vite env vars remain the fallback for standalone web development.
-type InjectedSessionConfig = { azureResource?: string; azureDeployment?: string; azureApiKey?: string }
+type InjectedSessionConfig = { geminiModel?: string; geminiApiKey?: string }
 const injectedConfig = (window as unknown as { __YOGA_SESSION_CONFIG__?: InjectedSessionConfig }).__YOGA_SESSION_CONFIG__ ?? {}
-const AZURE_RESOURCE = injectedConfig.azureResource || import.meta.env.VITE_AZURE_OPENAI_RESOURCE || 'nimishbadgujar1-realtime'
-const AZURE_DEPLOYMENT = injectedConfig.azureDeployment || import.meta.env.VITE_AZURE_OPENAI_DEPLOYMENT || 'gpt-realtime'
-const AZURE_API_KEY = injectedConfig.azureApiKey || import.meta.env.VITE_AZURE_OPENAI_API_KEY || ''
+const GEMINI_MODEL = injectedConfig.geminiModel || import.meta.env.VITE_GEMINI_LIVE_MODEL || 'gemini-4-live'
+const GEMINI_API_KEY = injectedConfig.geminiApiKey || import.meta.env.VITE_GEMINI_API_KEY || ''
 
 type SessionState =
   | 'idle'
@@ -50,26 +52,10 @@ type SessionState =
   | 'active'
   | 'practitioner_missing'
   | 'ended'
-type PoseName = 'mountain' | 'chair' | 'warrior_ii_left' | 'warrior_ii_right' | 'unknown'
 type RoutinePhase = 'idle' | 'running' | 'paused'
 type Direction = 'increase' | 'decrease'
 type Severity = 'mild' | 'moderate' | 'large'
 type Trend = 'improving' | 'steady' | 'worsening'
-type FeatureKey =
-  | 'leftKneeAngle'
-  | 'rightKneeAngle'
-  | 'leftWristElevation'
-  | 'rightWristElevation'
-  | 'armHeightSymmetry'
-  | 'leftElbowElevation'
-  | 'rightElbowElevation'
-  | 'elbowHeightSymmetry'
-  | 'torsoLateralOffset'
-  | 'torsoLean'
-  | 'stanceWidth'
-  | 'armSpan'
-  | 'elbowSpan'
-
 type DisplayEvent = {
   id: number
   type: string
@@ -90,26 +76,6 @@ type Metrics = {
   updatesPerSecond: number
   bodyVisibility: number
   poseDelta: number
-}
-
-type Feature = {
-  value: number
-  confidence: number
-  unit: '°' | '× shoulder width'
-}
-
-type Features = Record<FeatureKey, Feature>
-
-type Range = readonly [number, number]
-type ProfileRule = {
-  key: FeatureKey
-  label: string
-  body: string
-  range: Range
-}
-type PoseProfile = {
-  label: string
-  rules: ProfileRule[]
 }
 
 type Deviation = {
@@ -163,93 +129,19 @@ const EMPTY_FEATURES = {} as Features
  * Change these values in this small block while calibrating the prototype.
  * Values are degrees unless the feature name says otherwise.
  */
-const POSE_RANGES = {
-  mountain: {
-    knees: [155, 180] as Range,
-    maxWristElevation: 0.35,
-    stance: [0.3, 2.0] as Range,
-  },
-  chair: {
-    entryKnees: [90, 172] as Range,
-    maxTargetKnee: 165,
-    minWristElevation: 0.45,
-    maxArmAsymmetry: 0.7,
-  },
-  warrior: {
-    bentKnee: [95, 155] as Range,
-    straightKnee: [150, 180] as Range,
-    minStance: 1.3,
-    horizontalElbowElevation: [-0.45, 0.45] as Range,
-    maxElbowAsymmetry: 0.55,
-    minElbowSpan: 1.4,
-  },
-}
-
-/* Target profiles intentionally use only evidence available from a frontal 2D view. */
-const TARGET_PROFILES: Record<Exclude<PoseName, 'unknown'>, PoseProfile> = {
-  mountain: {
-    label: 'Mountain',
-    rules: [
-      { key: 'leftKneeAngle', label: 'knee angle', body: 'left', range: [155, 180] },
-      { key: 'rightKneeAngle', label: 'knee angle', body: 'right', range: [155, 180] },
-      { key: 'leftWristElevation', label: 'wrist elevation', body: 'left', range: [-2.5, 0.35] },
-      { key: 'rightWristElevation', label: 'wrist elevation', body: 'right', range: [-2.5, 0.35] },
-      { key: 'stanceWidth', label: 'stance width', body: 'body', range: [0.3, 2.0] },
-    ],
-  },
-  chair: {
-    label: 'Chair',
-    rules: [
-      { key: 'leftKneeAngle', label: 'knee angle', body: 'left', range: [90, 165] },
-      { key: 'rightKneeAngle', label: 'knee angle', body: 'right', range: [90, 165] },
-      { key: 'leftWristElevation', label: 'wrist elevation', body: 'left', range: [0.45, 3] },
-      { key: 'rightWristElevation', label: 'wrist elevation', body: 'right', range: [0.45, 3] },
-      { key: 'armHeightSymmetry', label: 'arm-height symmetry', body: 'arms', range: [-0.7, 0.7] },
-      { key: 'stanceWidth', label: 'stance width', body: 'body', range: [0.45, 2.6] },
-      { key: 'torsoLateralOffset', label: 'torso lateral offset', body: 'body', range: [-0.45, 0.45] },
-    ],
-  },
-  warrior_ii_left: {
-    label: 'Warrior II — left',
-    rules: [
-      { key: 'leftKneeAngle', label: 'knee angle', body: 'left', range: [95, 155] },
-      { key: 'rightKneeAngle', label: 'knee angle', body: 'right', range: [150, 180] },
-      { key: 'stanceWidth', label: 'stance width', body: 'body', range: [1.3, 4.5] },
-      { key: 'leftElbowElevation', label: 'elbow elevation', body: 'left', range: [-0.45, 0.45] },
-      { key: 'rightElbowElevation', label: 'elbow elevation', body: 'right', range: [-0.45, 0.45] },
-      { key: 'elbowHeightSymmetry', label: 'elbow-height symmetry', body: 'arms', range: [-0.55, 0.55] },
-      { key: 'elbowSpan', label: 'elbow span', body: 'arms', range: [1.4, 4] },
-      { key: 'torsoLateralOffset', label: 'torso lateral offset', body: 'body', range: [-0.55, 0.55] },
-    ],
-  },
-  warrior_ii_right: {
-    label: 'Warrior II — right',
-    rules: [
-      { key: 'rightKneeAngle', label: 'knee angle', body: 'right', range: [95, 155] },
-      { key: 'leftKneeAngle', label: 'knee angle', body: 'left', range: [150, 180] },
-      { key: 'stanceWidth', label: 'stance width', body: 'body', range: [1.3, 4.5] },
-      { key: 'leftElbowElevation', label: 'elbow elevation', body: 'left', range: [-0.45, 0.45] },
-      { key: 'rightElbowElevation', label: 'elbow elevation', body: 'right', range: [-0.45, 0.45] },
-      { key: 'elbowHeightSymmetry', label: 'elbow-height symmetry', body: 'arms', range: [-0.55, 0.55] },
-      { key: 'elbowSpan', label: 'elbow span', body: 'arms', range: [1.4, 4] },
-      { key: 'torsoLateralOffset', label: 'torso lateral offset', body: 'body', range: [-0.55, 0.55] },
-    ],
-  },
-}
-
+const ROUTINE_HOLD_MS = 5_000
 const ROUTINE_STEPS: { pose: Exclude<PoseName, 'unknown'>; holdMs: number }[] = [
-  { pose: 'mountain', holdMs: 10_000 },
-  { pose: 'chair', holdMs: 20_000 },
-  { pose: 'mountain', holdMs: 10_000 },
-  { pose: 'warrior_ii_left', holdMs: 25_000 },
-  { pose: 'mountain', holdMs: 10_000 },
-  { pose: 'warrior_ii_right', holdMs: 25_000 },
-  { pose: 'mountain', holdMs: 10_000 },
+  { pose: 'mountain', holdMs: ROUTINE_HOLD_MS },
+  { pose: 'chair', holdMs: ROUTINE_HOLD_MS },
+  { pose: 'mountain', holdMs: ROUTINE_HOLD_MS },
+  { pose: 'warrior_ii_left', holdMs: ROUTINE_HOLD_MS },
+  { pose: 'mountain', holdMs: ROUTINE_HOLD_MS },
+  { pose: 'warrior_ii_right', holdMs: ROUTINE_HOLD_MS },
+  { pose: 'mountain', holdMs: ROUTINE_HOLD_MS },
 ]
 
 function routineTargetHoldMs(routine: Pick<RoutineRuntime, 'round' | 'stepIndex' | 'extraHoldMs'>) {
-  const setupMountainMs = routine.round === 1 && routine.stepIndex === 0 ? 3_000 : ROUTINE_STEPS[routine.stepIndex].holdMs
-  return setupMountainMs + routine.extraHoldMs
+  return ROUTINE_STEPS[routine.stepIndex].holdMs + routine.extraHoldMs
 }
 
 const FEATURE_LABELS: { key: FeatureKey; label: string }[] = [
@@ -268,11 +160,6 @@ const FEATURE_LABELS: { key: FeatureKey; label: string }[] = [
   { key: 'elbowSpan', label: 'Elbow span' },
 ]
 
-function bodyVisibility(landmarks: NormalizedLandmark[]) {
-  const visible = BODY_LANDMARKS.filter((index) => landmarkConfidence(landmarks[index]) >= 0.45).length
-  return visible / BODY_LANDMARKS.length
-}
-
 function poseDelta(current: NormalizedLandmark[], previous: NormalizedLandmark[] | null) {
   if (!previous) return 0
   const total = DELTA_LANDMARKS.reduce((sum, index) => {
@@ -283,255 +170,10 @@ function poseDelta(current: NormalizedLandmark[], previous: NormalizedLandmark[]
   return total / DELTA_LANDMARKS.length
 }
 
-function landmarkConfidence(point: NormalizedLandmark | undefined) {
-  if (!point || point.x < -0.05 || point.x > 1.05 || point.y < -0.05 || point.y > 1.05) return 0
-  return point.visibility ?? 0
-}
-
-function minimumConfidence(points: (NormalizedLandmark | undefined)[]) {
-  return Math.min(...points.map(landmarkConfidence))
-}
-
-function distance(a: NormalizedLandmark, b: NormalizedLandmark) {
-  return Math.hypot(a.x - b.x, a.y - b.y)
-}
-
-function angleAt(a: NormalizedLandmark, joint: NormalizedLandmark, b: NormalizedLandmark) {
-  const first = { x: a.x - joint.x, y: a.y - joint.y }
-  const second = { x: b.x - joint.x, y: b.y - joint.y }
-  const denominator = Math.hypot(first.x, first.y) * Math.hypot(second.x, second.y)
-  if (denominator < 0.0001) return 0
-  const cosine = Math.max(-1, Math.min(1, (first.x * second.x + first.y * second.y) / denominator))
-  return (Math.acos(cosine) * 180) / Math.PI
-}
-
-function calculateFeatures(landmarks: NormalizedLandmark[]): Features {
-  const leftShoulder = landmarks[11]
-  const rightShoulder = landmarks[12]
-  const leftHip = landmarks[23]
-  const rightHip = landmarks[24]
-  const leftKnee = landmarks[25]
-  const rightKnee = landmarks[26]
-  const leftAnkle = landmarks[27]
-  const rightAnkle = landmarks[28]
-  const leftWrist = landmarks[15]
-  const rightWrist = landmarks[16]
-  const leftElbow = landmarks[13]
-  const rightElbow = landmarks[14]
-  const shoulderConfidence = minimumConfidence([leftShoulder, rightShoulder])
-  const shoulderWidth = distance(leftShoulder, rightShoulder)
-  const scaleConfidence = shoulderWidth >= 0.05 ? shoulderConfidence : 0
-  const normalized = (value: number, confidence: number): Feature => ({
-    value: shoulderWidth >= 0.05 ? value / shoulderWidth : 0,
-    confidence: Math.min(confidence, scaleConfidence),
-    unit: '× shoulder width',
-  })
-
-  const leftWristElevation = normalized(
-    leftShoulder.y - leftWrist.y,
-    minimumConfidence([leftShoulder, rightShoulder, leftWrist]),
-  )
-  const rightWristElevation = normalized(
-    rightShoulder.y - rightWrist.y,
-    minimumConfidence([leftShoulder, rightShoulder, rightWrist]),
-  )
-  const leftElbowElevation = normalized(
-    leftShoulder.y - leftElbow.y,
-    minimumConfidence([leftShoulder, rightShoulder, leftElbow]),
-  )
-  const rightElbowElevation = normalized(
-    rightShoulder.y - rightElbow.y,
-    minimumConfidence([leftShoulder, rightShoulder, rightElbow]),
-  )
-  const shoulderCenter = { x: (leftShoulder.x + rightShoulder.x) / 2, y: (leftShoulder.y + rightShoulder.y) / 2 }
-  const hipCenter = { x: (leftHip.x + rightHip.x) / 2, y: (leftHip.y + rightHip.y) / 2 }
-  const torsoConfidence = minimumConfidence([leftShoulder, rightShoulder, leftHip, rightHip])
-
-  return {
-    leftKneeAngle: {
-      value: angleAt(leftHip, leftKnee, leftAnkle),
-      confidence: minimumConfidence([leftHip, leftKnee, leftAnkle]),
-      unit: '°',
-    },
-    rightKneeAngle: {
-      value: angleAt(rightHip, rightKnee, rightAnkle),
-      confidence: minimumConfidence([rightHip, rightKnee, rightAnkle]),
-      unit: '°',
-    },
-    leftWristElevation,
-    rightWristElevation,
-    armHeightSymmetry: {
-      value: leftWristElevation.value - rightWristElevation.value,
-      confidence: Math.min(leftWristElevation.confidence, rightWristElevation.confidence),
-      unit: '× shoulder width',
-    },
-    leftElbowElevation,
-    rightElbowElevation,
-    elbowHeightSymmetry: {
-      value: leftElbowElevation.value - rightElbowElevation.value,
-      confidence: Math.min(leftElbowElevation.confidence, rightElbowElevation.confidence),
-      unit: '× shoulder width',
-    },
-    torsoLateralOffset: normalized(
-      shoulderCenter.x - hipCenter.x,
-      torsoConfidence,
-    ),
-    torsoLean: {
-      value: (Math.atan2(shoulderCenter.x - hipCenter.x, hipCenter.y - shoulderCenter.y) * 180) / Math.PI,
-      confidence: torsoConfidence,
-      unit: '°',
-    },
-    stanceWidth: normalized(
-      Math.abs(leftAnkle.x - rightAnkle.x),
-      minimumConfidence([leftShoulder, rightShoulder, leftAnkle, rightAnkle]),
-    ),
-    armSpan: normalized(
-      Math.abs(leftWrist.x - rightWrist.x),
-      minimumConfidence([leftShoulder, rightShoulder, leftWrist, rightWrist]),
-    ),
-    elbowSpan: normalized(
-      Math.abs(leftElbow.x - rightElbow.x),
-      minimumConfidence([leftShoulder, rightShoulder, leftElbow, rightElbow]),
-    ),
-  }
-}
-
-function smoothFeatures(current: Features, previous: Features | null): Features {
-  if (!previous) return current
-  return Object.fromEntries(
-    (Object.keys(current) as FeatureKey[]).map((key) => {
-      const next = current[key]
-      const before = previous[key]
-      return [
-        key,
-        {
-          ...next,
-          value: before.value * 0.72 + next.value * 0.28,
-          confidence: before.confidence * 0.55 + next.confidence * 0.45,
-        },
-      ]
-    }),
-  ) as Features
-}
-
-function inRange(value: number, range: Range) {
-  return value >= range[0] && value <= range[1]
-}
-
-function hasFeature(features: Features, key: FeatureKey, range: Range) {
-  const feature = features[key]
-  return feature.confidence >= FEATURE_CONFIDENCE_MIN && inRange(feature.value, range)
-}
-
-function confidenceFor(features: Features, keys: FeatureKey[]) {
-  return Math.min(...keys.map((key) => features[key].confidence))
-}
-
-function classifyPose(features: Features): { pose: PoseName; confidence: number } {
-  const chairKeys: FeatureKey[] = [
-    'leftKneeAngle',
-    'rightKneeAngle',
-    'leftWristElevation',
-    'rightWristElevation',
-    'armHeightSymmetry',
-  ]
-  if (
-    hasFeature(features, 'leftKneeAngle', POSE_RANGES.chair.entryKnees) &&
-    hasFeature(features, 'rightKneeAngle', POSE_RANGES.chair.entryKnees) &&
-    Math.min(features.leftKneeAngle.value, features.rightKneeAngle.value) <= POSE_RANGES.chair.maxTargetKnee &&
-    features.leftWristElevation.confidence >= FEATURE_CONFIDENCE_MIN &&
-    features.rightWristElevation.confidence >= FEATURE_CONFIDENCE_MIN &&
-    features.leftWristElevation.value >= POSE_RANGES.chair.minWristElevation &&
-    features.rightWristElevation.value >= POSE_RANGES.chair.minWristElevation &&
-    Math.abs(features.armHeightSymmetry.value) <= POSE_RANGES.chair.maxArmAsymmetry
-  ) {
-    return { pose: 'chair', confidence: confidenceFor(features, chairKeys) }
-  }
-
-  const warriorKeys: FeatureKey[] = [
-    'leftKneeAngle',
-    'rightKneeAngle',
-    'stanceWidth',
-    'leftElbowElevation',
-    'rightElbowElevation',
-    'elbowHeightSymmetry',
-    'elbowSpan',
-  ]
-  const warriorCommon =
-    features.stanceWidth.confidence >= FEATURE_CONFIDENCE_MIN &&
-    features.stanceWidth.value >= POSE_RANGES.warrior.minStance &&
-    hasFeature(features, 'leftElbowElevation', POSE_RANGES.warrior.horizontalElbowElevation) &&
-    hasFeature(features, 'rightElbowElevation', POSE_RANGES.warrior.horizontalElbowElevation) &&
-    features.elbowHeightSymmetry.confidence >= FEATURE_CONFIDENCE_MIN &&
-    Math.abs(features.elbowHeightSymmetry.value) <= POSE_RANGES.warrior.maxElbowAsymmetry &&
-    features.elbowSpan.confidence >= FEATURE_CONFIDENCE_MIN &&
-    features.elbowSpan.value >= POSE_RANGES.warrior.minElbowSpan
-
-  if (
-    warriorCommon &&
-    hasFeature(features, 'leftKneeAngle', POSE_RANGES.warrior.bentKnee) &&
-    hasFeature(features, 'rightKneeAngle', POSE_RANGES.warrior.straightKnee)
-  ) {
-    return { pose: 'warrior_ii_left', confidence: confidenceFor(features, warriorKeys) }
-  }
-  if (
-    warriorCommon &&
-    hasFeature(features, 'rightKneeAngle', POSE_RANGES.warrior.bentKnee) &&
-    hasFeature(features, 'leftKneeAngle', POSE_RANGES.warrior.straightKnee)
-  ) {
-    return { pose: 'warrior_ii_right', confidence: confidenceFor(features, warriorKeys) }
-  }
-
-  const mountainKeys: FeatureKey[] = [
-    'leftKneeAngle',
-    'rightKneeAngle',
-    'leftWristElevation',
-    'rightWristElevation',
-    'stanceWidth',
-  ]
-  if (
-    hasFeature(features, 'leftKneeAngle', POSE_RANGES.mountain.knees) &&
-    hasFeature(features, 'rightKneeAngle', POSE_RANGES.mountain.knees) &&
-    hasFeature(features, 'stanceWidth', POSE_RANGES.mountain.stance) &&
-    features.leftWristElevation.confidence >= FEATURE_CONFIDENCE_MIN &&
-    features.rightWristElevation.confidence >= FEATURE_CONFIDENCE_MIN &&
-    features.leftWristElevation.value <= POSE_RANGES.mountain.maxWristElevation &&
-    features.rightWristElevation.value <= POSE_RANGES.mountain.maxWristElevation
-  ) {
-    return { pose: 'mountain', confidence: confidenceFor(features, mountainKeys) }
-  }
-
-  return { pose: 'unknown', confidence: 0 }
-}
-
-function outsideRange(value: number, range: Range) {
-  if (value < range[0]) return { direction: 'increase' as const, distance: (range[0] - value) / (range[1] - range[0]) }
-  if (value > range[1]) return { direction: 'decrease' as const, distance: (value - range[1]) / (range[1] - range[0]) }
-  return null
-}
-
 function severityFor(distance: number): Severity {
   if (distance < 0.35) return 'mild'
   if (distance < 0.8) return 'moderate'
   return 'large'
-}
-
-function profileMatch(pose: Exclude<PoseName, 'unknown'>, features: Features) {
-  const rules = TARGET_PROFILES[pose].rules
-  const eligible = rules.flatMap((rule) => {
-    const measurement = features[rule.key]
-    if (!measurement || measurement.confidence < FEATURE_CONFIDENCE_MIN) return []
-    const outside = outsideRange(measurement.value, rule.range)
-    return [{ score: Math.max(0, 1 - (outside?.distance ?? 0) * 1.5), confidence: measurement.confidence }]
-  })
-  if (eligible.length < Math.ceil(rules.length * 0.7)) return null
-
-  const mostLimiting = eligible
-    .sort((a, b) => a.score - b.score)
-    .slice(0, Math.min(3, eligible.length))
-  const weightedScore = mostLimiting.reduce((total, item) => total + item.score * item.confidence, 0)
-  const totalConfidence = mostLimiting.reduce((total, item) => total + item.confidence, 0)
-  return Math.round((weightedScore / totalConfidence) * 100)
 }
 
 function deviationCandidates(
@@ -586,7 +228,7 @@ function App() {
   const coachAudioRef = useRef<HTMLAudioElement>(null)
   const landmarkerRef = useRef<PoseLandmarker | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
-  const realtimeClientRef = useRef<AzureRealtimeClient | null>(null)
+  const realtimeClientRef = useRef<GeminiLiveClient | null>(null)
   const animationRef = useRef(0)
   const sessionStateRef = useRef<SessionState>('idle')
   const sessionStartedAtRef = useRef(0)
@@ -633,6 +275,7 @@ function App() {
   const [events, setEvents] = useState<DisplayEvent[]>([])
   const [metrics, setMetrics] = useState<Metrics>({ inferenceMs: 0, updatesPerSecond: 0, bodyVisibility: 0, poseDelta: 0 })
   const [features, setFeatures] = useState<Features>(EMPTY_FEATURES)
+  const [framing, setFraming] = useState(() => assessFraming(null))
   const [observedPose, setObservedPose] = useState({ pose: 'unknown' as PoseName, confidence: 0 })
   const [stablePose, setStablePose] = useState({ pose: 'unknown' as PoseName, confidence: 0 })
   const [activeDeviations, setActiveDeviations] = useState<Deviation[]>([])
@@ -950,6 +593,7 @@ function App() {
     }
 
     function updatePoseIdentity(observation: { pose: PoseName; confidence: number }, now: number) {
+      if (observation.pose === stablePoseRef.current) stablePoseConfidenceRef.current = observation.confidence
       if (observation.pose !== candidatePoseRef.current) {
         candidatePoseRef.current = observation.pose
         candidatePoseSinceRef.current = now
@@ -1139,10 +783,10 @@ function App() {
       }
     }
 
-    function processSession(landmarks: NormalizedLandmark[] | null, visibility: number, now: number) {
+    function processSession(landmarks: NormalizedLandmark[] | null, visibility: number, now: number, nextFeatures: Features, bodyReady: boolean, observation: { pose: PoseName; confidence: number }) {
       const current = sessionStateRef.current
       if (current === 'idle' || current === 'ended') return
-      const bodyIsReady = Boolean(landmarks) && visibility >= 0.75
+      const bodyIsReady = Boolean(landmarks) && bodyReady
       if (bodyIsReady) {
         bodyMissingSinceRef.current = 0
         if (!bodyVisibleSinceRef.current) bodyVisibleSinceRef.current = now
@@ -1176,9 +820,6 @@ function App() {
       }
 
       if (!landmarks || sessionStateRef.current !== 'active') return
-      const nextFeatures = smoothFeatures(calculateFeatures(landmarks), previousFeaturesRef.current)
-      previousFeaturesRef.current = nextFeatures
-      const observation = classifyPose(nextFeatures)
       updatePoseIdentity(observation, now)
       const profilePose = ROUTINE_STEPS[routineRef.current.stepIndex].pose
       const deviations = updateDeviations(profilePose, nextFeatures, now)
@@ -1186,10 +827,6 @@ function App() {
       publishAdaptiveCoachContext(now)
 
       if (now - lastDisplayUpdateRef.current >= 150) {
-        lastDisplayUpdateRef.current = now
-        setFeatures(nextFeatures)
-        setObservedPose(observation)
-        setStablePose({ pose: stablePoseRef.current, confidence: stablePoseConfidenceRef.current })
         setActiveDeviations(deviations)
         publishRoutine()
       }
@@ -1205,7 +842,9 @@ function App() {
         const result = landmarker.detectForVideo(video, now)
         const inferenceMs = performance.now() - startedAt
         const landmarks = result.landmarks[0] ?? null
-        const visibility = landmarks ? bodyVisibility(landmarks) : 0
+        const { framing: nextFraming, features: nextFeatures, observation } = measurePoseFrame(landmarks, previousFeaturesRef.current)
+        const visibility = nextFraming.coverage
+        previousFeaturesRef.current = landmarks ? nextFeatures : null
         trackingQualityRef.current = visibility
         const rawDelta = landmarks ? poseDelta(landmarks, previousLandmarksRef.current) : 0
         const delta = smoothedDeltaRef.current * 0.7 + rawDelta * 0.3
@@ -1218,7 +857,15 @@ function App() {
           previousLandmarksRef.current = null
           previousFeaturesRef.current = null
         }
-        processSession(landmarks, visibility, now)
+        processSession(landmarks, visibility, now, nextFeatures, nextFraming.ready, observation)
+        if (now - lastDisplayUpdateRef.current >= 150) {
+          lastDisplayUpdateRef.current = now
+          setFraming(nextFraming)
+          setFeatures(nextFeatures)
+          setObservedPose(observation)
+          setStablePose(nextFraming.ready ? { pose: stablePoseRef.current, confidence: stablePoseConfidenceRef.current } : { pose: 'unknown', confidence: 0 })
+          if (!nextFraming.ready) setActiveDeviations([])
+        }
         const window = inferenceWindowRef.current
         window.count += 1
         if (now - window.startedAt >= 500) {
@@ -1274,20 +921,22 @@ function App() {
   }
 
   async function connectVoice() {
-    if (!AZURE_API_KEY) {
+    if (!GEMINI_API_KEY) {
       setVoiceStatus('missing API key')
-      setError('Set VITE_AZURE_OPENAI_API_KEY for the direct Azure Realtime demo.')
+      setError('Set VITE_GEMINI_API_KEY for the direct Gemini Live demo.')
       return
     }
     if (!coachAudioRef.current || realtimeClientRef.current) return
     setVoiceStatus('connecting')
     try {
-      const client = await connectAzureRealtime({
-        resource: AZURE_RESOURCE,
-        deployment: AZURE_DEPLOYMENT,
-        apiKey: AZURE_API_KEY,
+      const client = await connectGeminiLive({
+        model: GEMINI_MODEL,
+        apiKey: GEMINI_API_KEY,
         audioElement: coachAudioRef.current,
-        onStatus: setVoiceStatus,
+        onStatus(status) {
+          setVoiceStatus(status)
+          if (status === 'offline' || status.startsWith('error')) realtimeClientRef.current = null
+        },
         onTranscript(transcript) {
           lastCoachSpeechAtRef.current = performance.now()
           setCoachTranscript(transcript)
@@ -1310,9 +959,8 @@ function App() {
       realtimeClientRef.current = client
       client.startGreeting()
     } catch (cause) {
-      console.error(cause)
       setVoiceStatus('error')
-      setError(cause instanceof Error ? cause.message : 'Azure Realtime connection failed.')
+      setError(cause instanceof Error ? cause.message : 'Gemini Live connection failed.')
     }
   }
 
@@ -1560,14 +1208,17 @@ function App() {
   const target = ROUTINE_STEPS[routine.stepIndex]
   const effectiveTargetHoldMs = routineTargetHoldMs(routine)
   const progress = Math.min(100, (routine.holdMs / effectiveTargetHoldMs) * 100)
-  const matchPercentage = profileMatch(target.pose, features)
+  const matchPercentage = framing.ready ? profileMatch(target.pose, features) : null
 
   return (
     <main>
       <header className="topbar">
-        <div>
-          <p className="eyebrow">Prototype 02 / frontal pose profiles</p>
-          <h1>Yoga sensing lab</h1>
+        <div className="brand-lockup">
+          <span className="brand-mark">p/</span>
+          <div>
+            <p className="eyebrow">Para AI / live form intelligence</p>
+            <h1>Move with context.</h1>
+          </div>
         </div>
         <div className="status-cluster" aria-label="System status">
           <StatusDot label="Model" value={modelStatus} />
@@ -1580,6 +1231,12 @@ function App() {
 
       <section className="workspace">
         <div className="stage-card">
+          <div className="pose-feedback" aria-label="Live pose feedback">
+            <div><span>Body visible</span><strong>{Math.round(framing.coverage * 100)}%</strong></div>
+            <div><span>Detected pose</span><strong>{observedPose.pose === 'unknown' ? 'Not recognized' : formatPose(observedPose.pose)}</strong></div>
+            <div><span>Pose confidence</span><strong>{observedPose.pose === 'unknown' ? 'Not available' : `${Math.round(observedPose.confidence * 100)}%`}</strong></div>
+            <p role="status">{cameraStatus === 'ready' ? framing.message : 'Enable your camera to check your framing.'}{cameraStatus === 'ready' && framing.ready && sessionState === 'session_setup' ? ' Say yes to the coach to begin the timed routine.' : ''}</p>
+          </div>
           <div className="stage">
             <video ref={videoRef} muted playsInline />
             <audio ref={coachAudioRef} autoPlay />
@@ -1592,7 +1249,7 @@ function App() {
               </div>
             )}
             <div className={`session-badge state-${sessionState}`}>{sessionState.replaceAll('_', ' ')}</div>
-            <PoseGuide pose={target.pose} matched={stablePose.pose === target.pose} matchPercentage={matchPercentage} />
+            <PoseGuide pose={target.pose} matched={observedPose.pose === target.pose} matchPercentage={matchPercentage} needsFraming={!framing.ready} />
           </div>
           <div className="controls">
             <button className="button-secondary" onClick={enableCamera} disabled={cameraStatus === 'starting' || cameraStatus === 'ready'}>
@@ -1625,7 +1282,7 @@ function App() {
             <p className="routine-sequence">Mountain → Chair → Mountain → Warrior II L → Mountain → Warrior II R → Mountain · repeats</p>
           </section>
           <section className="voice-panel" aria-label="Realtime coach">
-            <div className="panel-heading"><div><p className="eyebrow">Azure GPT Realtime</p><h2>{AZURE_DEPLOYMENT}</h2></div><span>{voiceStatus}</span></div>
+            <div className="panel-heading"><div><p className="eyebrow">Gemini Live</p><h2>{GEMINI_MODEL}</h2></div><span>{voiceStatus}</span></div>
             <p className="coach-transcript">{coachTranscript || 'The coach will speak after a grounded Pose Event or Practitioner turn.'}</p>
             <div className="trace-actions"><span>{realtimeTrace.length} trace entries</span><button className="button-quiet" onClick={exportRealtimeTrace} disabled={realtimeTrace.length === 0}>Export trace</button></div>
             <details className="trace-log">
@@ -1690,7 +1347,7 @@ function App() {
         <p>Mountain: knees {POSE_RANGES.mountain.knees.join('–')}°, wrists at or below {POSE_RANGES.mountain.maxWristElevation}× shoulder height. Chair entry: both knees {POSE_RANGES.chair.entryKnees.join('–')}°, at least one knee ≤ {POSE_RANGES.chair.maxTargetKnee}°, and wrists ≥ {POSE_RANGES.chair.minWristElevation}×. Warrior II: stance ≥ {POSE_RANGES.warrior.minStance}×, named knee {POSE_RANGES.warrior.bentKnee.join('–')}°, opposite knee {POSE_RANGES.warrior.straightKnee.join('–')}°, elbows wide near shoulder height.</p>
       </details>
       <footer>
-        <p>Anatomical left/right comes from MediaPipe landmarks, not the mirrored display. Video and raw landmarks stay local; microphone audio and compact Coach Context go to Azure OpenAI.</p>
+        <p>Anatomical left/right comes from MediaPipe landmarks, not the mirrored display. Video and raw landmarks stay local; microphone audio and compact Coach Context go to Google Gemini.</p>
         <p>Only frontal 2D evidence is shown: no depth, foot, load, or safety claims.</p>
       </footer>
     </main>
@@ -1716,10 +1373,12 @@ function PoseGuide({
   pose,
   matched,
   matchPercentage,
+  needsFraming,
 }: {
   pose: Exclude<PoseName, 'unknown'>
   matched: boolean
   matchPercentage: number | null
+  needsFraming: boolean
 }) {
   const isChair = pose === 'chair'
   const isWarrior = pose === 'warrior_ii_left' || pose === 'warrior_ii_right'
@@ -1758,12 +1417,12 @@ function PoseGuide({
       </svg>
       <div className="pose-guide-match">
         <span>Camera-profile match</span>
-        <strong>{matchPercentage === null ? '—' : `${matchPercentage}%`}</strong>
+        <strong>{matchPercentage === null ? 'Need full view' : `${matchPercentage}%`}</strong>
         <i><b style={{ width: `${matchPercentage ?? 0}%` }} /></i>
       </div>
       <p>{firstCue}</p>
       <p>{secondCue}</p>
-      <span className="pose-guide-state">{matched ? 'Target recognized' : 'Move toward guide'}</span>
+      <span className="pose-guide-state">{needsFraming ? 'Keep your full body in view' : matched ? 'Target detected' : 'Move toward guide'}</span>
     </div>
   )
 }

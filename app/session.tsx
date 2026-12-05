@@ -7,6 +7,7 @@ import { parseSessionBridgeMessage, type SessionResult } from '../shared/session
 import { getDb } from '../src/db/database'
 import { insertSessionResult } from '../src/db/records'
 import { colors } from '../src/dashboard/theme'
+import { ParaMark } from '../src/dashboard/icons'
 
 // The yoga coach session engine ships inside the JS bundle (web/ built to a single
 // HTML file, inlined by scripts/build-session-html.mjs). It is loaded as an HTML
@@ -23,16 +24,30 @@ export default function SessionScreen() {
   const [sessionStarted, setSessionStarted] = useState(false)
   const [permissionDenied, setPermissionDenied] = useState(false)
   const [injectedConfigJs, setInjectedConfigJs] = useState<string | null>(null)
+  const [configuredHtml, setConfiguredHtml] = useState<string | null>(null)
 
-  // Hand the bundled session engine its Azure Realtime credentials before any
+  // Hand the bundled session engine its Gemini Live credentials before any
   // page script runs (the engine reads window.__YOGA_SESSION_CONFIG__).
+  //
+  // On Android, injectedJavaScriptBeforeContentLoaded runs after the page's
+  // inline module has already evaluated, so the bundled engine would read an
+  // empty key and show "Set VITE_GEMINI_API_KEY". For the inlined-HTML path we
+  // therefore put the config script at the top of <head>, ahead of the app
+  // module. The injected script is kept for the live-URL override, where we
+  // cannot edit the document.
   useEffect(() => {
     void loadRealtimeConfig().then((config) => {
-      setInjectedConfigJs(`window.__YOGA_SESSION_CONFIG__=${JSON.stringify({
-        azureResource: config.resource,
-        azureDeployment: config.deployment,
-        azureApiKey: config.apiKey,
-      })};true;`)
+      const configJson = JSON.stringify({
+        geminiModel: config.model,
+        geminiApiKey: config.apiKey,
+      }).replace(/</g, '\\u003c')
+      setInjectedConfigJs(`window.__YOGA_SESSION_CONFIG__=${configJson};true;`)
+      const configScript = `<script>window.__YOGA_SESSION_CONFIG__=${configJson};</script>`
+      setConfiguredHtml(
+        sessionHtml.includes('<head>')
+          ? sessionHtml.replace('<head>', `<head>${configScript}`)
+          : `${configScript}${sessionHtml}`,
+      )
     })
   }, [])
 
@@ -65,9 +80,12 @@ export default function SessionScreen() {
   return (
     <SafeAreaView style={styles.screen} testID="session-screen">
       <View style={styles.sessionBar}>
-        <View>
-          <Text style={styles.sessionEyebrow}>LIVE SESSION</Text>
-          <Text style={styles.sessionTitle}>{sessionStarted ? 'In progress' : 'Preparing coach'}</Text>
+        <View style={styles.sessionIdentity}>
+          <ParaMark size={34} color={colors.lime} />
+          <View>
+            <Text style={styles.sessionEyebrow}>PARA AI / LIVE FORM</Text>
+            <Text style={styles.sessionTitle}>{sessionStarted ? 'In progress · 5-second holds' : 'Preparing your guide'}</Text>
+          </View>
         </View>
         <Pressable accessibilityRole="button" testID="close-session" onPress={() => router.back()} style={styles.closeButton}>
           <Text style={styles.closeText}>CLOSE</Text>
@@ -79,12 +97,12 @@ export default function SessionScreen() {
           <Text style={styles.loaderText}>Grant camera and microphone access to run a guided session.</Text>
         </View>
       ) : null}
-      {!injectedConfigJs ? (
+      {!injectedConfigJs || !configuredHtml ? (
         <View style={styles.loader}><ActivityIndicator color={colors.lime} /><Text style={styles.loaderText}>Loading session engine…</Text></View>
       ) : (
       <WebView
         testID="session-webview"
-        source={SESSION_URL_OVERRIDE ? { uri: SESSION_URL_OVERRIDE } : { html: sessionHtml, baseUrl: 'http://localhost/' }}
+        source={SESSION_URL_OVERRIDE ? { uri: SESSION_URL_OVERRIDE } : { html: configuredHtml, baseUrl: 'http://localhost/' }}
         injectedJavaScriptBeforeContentLoaded={injectedConfigJs}
         onMessage={handleMessage}
         originWhitelist={['http://*', 'https://*']}
@@ -106,7 +124,8 @@ export default function SessionScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#08110c' },
   sessionBar: { height: 66, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: '#294131' },
-  sessionEyebrow: { color: colors.lime, fontSize: 9, fontWeight: '900', letterSpacing: 1.6 },
+  sessionIdentity: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  sessionEyebrow: { color: colors.lime, fontSize: 9, fontWeight: '700', letterSpacing: 1.4 },
   sessionTitle: { marginTop: 3, color: '#e7efe8', fontSize: 15 },
   closeButton: { paddingHorizontal: 14, paddingVertical: 10, borderWidth: 1, borderColor: '#425647' },
   closeText: { color: '#dce8dd', fontSize: 10, fontWeight: '800', letterSpacing: 1 },

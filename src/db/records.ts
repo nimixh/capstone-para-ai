@@ -1,3 +1,4 @@
+import { isRunningSessionResult, type RunningSessionResult } from '../../shared/runProtocol'
 import type { SQLiteDatabase } from 'expo-sqlite'
 import { resultToActivityMeta, type SessionResult } from '../../shared/sessionProtocol'
 import type { Activity, Insight, MetricSample, NutritionEntry, RoutePoint, SeedData } from '../domain/health'
@@ -180,6 +181,22 @@ export async function insertNutritionEntry(db: SQLiteDatabase, entry: NewNutriti
   return nutrition
 }
 
+/** Idempotent Gmail import: the unique (source, external_id) index makes re-syncing a no-op for known messages. */
+export async function insertGmailNutritionEntry(db: SQLiteDatabase, entry: Omit<NutritionEntry, 'id'> & { id?: string }): Promise<NutritionEntry | null> {
+  const nutrition: NutritionEntry = { ...entry, id: entry.id ?? recordId('meal') }
+  const outcome = await db.runAsync(
+    'INSERT OR IGNORE INTO nutrition_entries (id, occurred_at, name, restaurant, platform, calories, protein_g, carbs_g, fat_g, confidence, source, items_json, external_id, meta_json, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    nutrition.id, nutrition.occurredAt, nutrition.name, nutrition.restaurant, nutrition.platform ?? null, nutrition.calories, nutrition.proteinG, nutrition.carbsG, nutrition.fatG,
+    nutrition.confidence, nutrition.source, JSON.stringify(nutrition.items), nutrition.externalId ?? null, nutrition.meta ? JSON.stringify(nutrition.meta) : null, nutrition.status,
+  )
+  return outcome.changes > 0 ? nutrition : null
+}
+
+/** Demo cleanup: generated meal fixtures never belong next to real imports. */
+export async function deleteSeedNutrition(db: SQLiteDatabase): Promise<void> {
+  await db.runAsync("DELETE FROM nutrition_entries WHERE source = 'seed'")
+}
+
 export async function confirmPendingNutritionEntry(db: SQLiteDatabase, id: string, patch?: Partial<NutritionPatch>): Promise<NutritionEntry | null> {
   const current = await getNutritionEntry(db, id)
   if (!current) return null
@@ -288,6 +305,18 @@ export async function insertSessionResult(db: SQLiteDatabase, result: SessionRes
   })
 }
 
+/** Save rhythm observations without inventing distance or energy expenditure. */
+export async function insertRunningSessionResult(db: SQLiteDatabase, result: RunningSessionResult): Promise<void> {
+  if (!isRunningSessionResult(result)) throw new Error('Invalid running session result.')
+  await insertActivity(db, {
+    id: `run-${result.id}`, type: 'run', title: 'Rhythm run', startedAt: Date.parse(result.startedAt),
+    durationS: Math.round(result.durationMs / 1000), distanceM: null, calories: 0,
+    points: result.steps > 0 ? Math.round(result.durationMs / 60_000) * 4 : 0,
+    note: 'Camera-guided running in place. Cadence and steps are estimates.',
+    route: null, source: 'camera', meta: { runningSession: result }, externalId: null, duplicateOf: null,
+  })
+}
+
 export async function insertSeedData(db: SQLiteDatabase, data: SeedData): Promise<void> {
   await db.withExclusiveTransactionAsync(async () => {
     for (const a of data.activities) await insertActivity(db, a)
@@ -307,6 +336,33 @@ export async function insertSeedData(db: SQLiteDatabase, data: SeedData): Promis
       await db.runAsync('INSERT OR REPLACE INTO insights (id, created_at, category, title, body, dismissed) VALUES (?, ?, ?, ?, ?, 0)', i.id, i.createdAt, i.category, i.title, i.body)
     }
   })
+}
+
+/** Fill only empty product areas so a failed integration never leaves the demo blank. */
+export async function ensureSeedData(db: SQLiteDatabase, data: SeedData): Promise<boolean> {
+  const [activityTypes, sampleTypes, nutritionCount, seedNutritionCount, insightCount] = await Promise.all([
+    db.getAllAsync<{ type: string }>("SELECT DISTINCT type FROM activities WHERE source = 'seed'"),
+    db.getAllAsync<{ type: string }>("SELECT DISTINCT type FROM metric_samples WHERE source = 'seed'"),
+    db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM nutrition_entries'),
+    db.getFirstAsync<{ n: number }>("SELECT COUNT(*) AS n FROM nutrition_entries WHERE source = 'seed'"),
+    db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM insights'),
+  ])
+  const existingActivityTypes = new Set(activityTypes.map((row) => row.type))
+  const existingSampleTypes = new Set(sampleTypes.map((row) => row.type))
+  const missingActivities = data.activities.filter((activity) => !existingActivityTypes.has(activity.type))
+  const missingSamples = data.samples.filter((sample) => !existingSampleTypes.has(sample.type))
+  const missingNutrition = (nutritionCount?.n ?? 0) === 0
+  const hasSeedNutrition = (seedNutritionCount?.n ?? 0) > 0
+  const missingInsights = (insightCount?.n ?? 0) === 0
+  if (missingActivities.length === 0 && missingSamples.length === 0 && !missingNutrition && !hasSeedNutrition && !missingInsights) return false
+
+  await insertSeedData(db, {
+    activities: missingActivities,
+    samples: missingSamples,
+    nutrition: missingNutrition || hasSeedNutrition ? data.nutrition : [],
+    insights: missingInsights ? data.insights : [],
+  })
+  return true
 }
 
 export async function hasAnyData(db: SQLiteDatabase): Promise<boolean> {

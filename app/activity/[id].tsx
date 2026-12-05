@@ -1,6 +1,8 @@
+import { isRunningSessionResult } from '../../shared/runProtocol'
+import { CadenceChart } from '../../src/running/cadence-chart'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { getDb } from '../../src/db/database'
 import { getActivity } from '../../src/db/records'
@@ -66,12 +68,49 @@ export default function ActivityDetailScreen() {
   const traceHeight = Math.min(height * 0.42, 420)
   const isYoga = activity.type === 'yoga'
   const yogaMeta = isYoga ? yogaSessionMeta(activity.meta) : null
+  const runningResult = isRunningSessionResult(activity.meta?.runningSession) ? activity.meta.runningSession : null
   const dateStr = new Date(activity.startedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
   const timeStr = new Date(activity.startedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
   const route = activity.route
 
+  const openMap = () => {
+    const point = route?.find((item) => typeof item.lat === 'number' && typeof item.lng === 'number')
+    if (typeof point?.lat !== 'number' || typeof point.lng !== 'number') {
+      Alert.alert('Demo route', 'This generated route is shown on the map above but has no captured GPS starting point.')
+      return
+    }
+    void Linking.openURL(`https://www.openstreetmap.org/?mlat=${point.lat}&mlon=${point.lng}#map=16/${point.lat}/${point.lng}`)
+  }
+
+  if (runningResult) {
+    return <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
+      <Header title="Rhythm run" onBack={() => router.back()} />
+      <ScrollView contentContainerStyle={{ padding: 22, gap: 24 }}>
+        <View style={styles.sheetTopRow}><Text style={styles.sheetDate}>{dateStr}</Text><Text style={styles.sheetTime}>{timeStr}</Text></View>
+        <View style={{ alignItems: 'center', paddingVertical: 22, gap: 8 }}>
+          <Text style={styles.yogaSectionTitle}>RUN IN PLACE / {runningResult.outcome.toUpperCase()}</Text>
+          <Text selectable style={{ color: colors.orange, fontSize: 76, letterSpacing: -4, fontWeight: '600', fontVariant: ['tabular-nums'] }}>{runningResult.averageCadenceSpm ?? '—'}</Text>
+          <Text style={styles.statLabel}>Average estimated steps / minute</Text>
+        </View>
+        <View style={styles.statsRow}>
+          <View style={styles.stat}><Text selectable style={styles.statValue}>{formatDuration(activity.durationS)}</Text><Text style={styles.statLabel}>Active time</Text></View>
+          <View style={styles.stat}><Text selectable style={styles.statValue}>{runningResult.steps}</Text><Text style={styles.statLabel}>Estimated steps</Text></View>
+          <View style={styles.stat}><Text selectable style={styles.statValue}>{runningResult.timeOnTargetPct === null ? '—' : `${runningResult.timeOnTargetPct}%`}</Text><Text style={styles.statLabel}>Time on beat</Text></View>
+        </View>
+        <View style={styles.yogaSection}>
+          <Text style={styles.yogaSectionTitle}>YOUR RHYTHM</Text>
+          <CadenceChart result={runningResult} width={Math.max(200, width - 74)} />
+          <Text style={styles.poseMetrics}>Target: {runningResult.baseTargetSpm} steps/min{runningResult.build ? ' · gradual build' : ' · steady rhythm'}</Text>
+          <Text style={styles.poseMetrics}>Cadence measured for {runningResult.measurementCoveragePct}% of the session. Time on beat uses measured intervals only.</Text>
+        </View>
+        <Text style={styles.sheetNote}>Camera-derived cadence and steps are estimates. Running in place measures rhythm; distance pace requires movement over a measured distance.</Text>
+        <Pressable accessibilityRole="button" testID="start-another-run" style={[styles.ghostButton, { backgroundColor: colors.orange }]} onPress={() => router.push('/track')}><Text style={{ color: colors.bg, fontWeight: '700' }}>Start another run</Text></Pressable>
+      </ScrollView>
+    </SafeAreaView>
+  }
+
   if (route) {
-    const heroHeight = Math.round(height * 0.6)
+    const heroHeight = Math.min(Math.round(height * 0.34), 420)
 
     return (
       <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
@@ -79,10 +118,10 @@ export default function ActivityDetailScreen() {
         <ScrollView contentContainerStyle={styles.routeScrollContent} showsVerticalScrollIndicator={false}>
           <View style={styles.heroMapArea}>
             {!mapFailed ? (
-              <RouteMap route={route} height={heroHeight} variant="hero" onError={() => setMapFailed(true)} />
+              <RouteMap route={route} height={heroHeight} variant="hero" replayKey={replayKey} onError={() => setMapFailed(true)} />
             ) : (
               <View style={[styles.routeFallback, { height: heroHeight }]}>
-                <AnimatedTrace route={route} width={width} height={heroHeight} replayKey={replayKey} />
+                <AnimatedTrace route={route} width={width - 64} height={heroHeight} replayKey={replayKey} />
               </View>
             )}
             <View style={styles.routeStatsCard}>
@@ -127,7 +166,7 @@ export default function ActivityDetailScreen() {
               </View>
             ) : null}
             <View style={styles.buttonRow}>
-              <Pressable accessibilityRole="button" testID="detail-map" style={styles.ghostButton} onPress={() => Alert.alert('Map view', 'Live map tiles plug in here once GPS tracking is connected. Routes are stored as normalized traces for now.')}>
+              <Pressable accessibilityRole="button" testID="detail-map" style={styles.ghostButton} onPress={openMap}>
                 <Text style={styles.ghostButtonText}>⌖ Map</Text>
               </Pressable>
               <Pressable accessibilityRole="button" testID="detail-replay" style={styles.ghostButton} onPress={() => setReplayKey((k) => k + 1)}>
@@ -145,7 +184,7 @@ export default function ActivityDetailScreen() {
       <Header title={activity.title} onBack={() => router.back()} />
       <View style={styles.traceArea}>
         {activity.route && !mapFailed ? (
-          <RouteMap route={activity.route} onError={() => setMapFailed(true)} />
+          <RouteMap route={activity.route} replayKey={replayKey} onError={() => setMapFailed(true)} />
         ) : activity.route ? (
           <AnimatedTrace route={activity.route} width={traceWidth} height={traceHeight} replayKey={replayKey} />
         ) : (
@@ -197,7 +236,7 @@ export default function ActivityDetailScreen() {
           </View>
         ) : null}
         <View style={styles.buttonRow}>
-          <Pressable accessibilityRole="button" testID="detail-map" style={styles.ghostButton} onPress={() => Alert.alert('Map view', 'Live map tiles plug in here once GPS tracking is connected. Routes are stored as normalized traces for now.')}>
+          <Pressable accessibilityRole="button" testID="detail-map" style={styles.ghostButton} onPress={openMap}>
             <Text style={styles.ghostButtonText}>⌖ Map</Text>
           </Pressable>
           <Pressable accessibilityRole="button" testID="detail-replay" style={styles.ghostButton} onPress={() => setReplayKey((k) => k + 1)}>
@@ -236,7 +275,7 @@ const styles = StyleSheet.create({
   routeFallback: { width: '100%', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
   routeStatsCard: {
     marginHorizontal: 16,
-    marginTop: -76,
+    marginTop: -28,
     padding: 18,
     backgroundColor: colors.card,
     borderRadius: radii.card,

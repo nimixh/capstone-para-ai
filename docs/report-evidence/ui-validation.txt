@@ -1,0 +1,124 @@
+setup RUN IN PLACE
+
+Make room for a good run.
+2:00 practice
+A little space.
+Your whole body.
+
+Prop up your phone and step back until your feet fit in view.
+
+Enable camera
+
+Your camera view stays on this device.
+
+YOUR SESSION
+
+Start easy. Find your flow.
+2:00
+practice time
+110 spm
+starting rhythm
+Steady
+one consistent beat
+Make it yours
+
+Choose a comfortable rhythm. Cadence is an estimate of steps per minute.
+
+Beat on
+Preparing tracker…
+active RUN IN PLACE
+
+Your rhythm. Your run.
+Live
+You’re in view
+Estimated cadence
+109
+steps / min
+Target rhythm
+110
+steps / min
+95%
+tracking confidence
+Step
+with me
+
+Full body in view
+
+WITH THE BEAT
+
+Right in rhythm.
+
+You’re with the beat. Keep that comfortable rhythm.
+
+Follow the beat
+110 spm
+0:07
+2:00 total
+14
+Estimated steps
+95%
+Tracking confidence
+113 sec
+Remaining
+On-screen guidance
+Beat on
+Pause
+Finish
+layout 320 {
+  width: 320,
+  scrollWidth: 320,
+  camera: {
+    x: 16,
+    y: 74.703125,
+    width: 288,
+    height: 405.109375,
+    top: 74.703125,
+    right: 304,
+    bottom: 479.8125,
+    left: 16
+  }
+}
+layout 390 {
+  width: 390,
+  scrollWidth: 390,
+  camera: {
+    x: 16,
+    y: 78.0625,
+    width: 358,
+    height: 405.109375,
+    top: 78.0625,
+    right: 374,
+    bottom: 483.171875,
+    left: 16
+  }
+}
+layout 768 {
+  width: 768,
+  scrollWidth: 768,
+  camera: {
+    x: 16,
+    y: 78.0625,
+    width: 736,
+    height: 405.109375,
+    top: 78.0625,
+    right: 752,
+    bottom: 483.171875,
+    left: 16
+  }
+}
+layout 1280 {
+  width: 1280,
+  scrollWidth: 1280,
+  camera: {
+    x: 80,
+    y: 115.546875,
+    width: 595.546875,
+    height: 590.796875,
+    top: 115.546875,
+    right: 675.546875,
+    bottom: 706.34375,
+    left: 80
+  }
+}
+pauseFrozen true
+ended [ { type: 'run.ended', durationMs: 8430, steps: 16, coverage: 78 } ]

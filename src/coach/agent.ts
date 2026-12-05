@@ -1,9 +1,8 @@
-import { createAzure } from '@ai-sdk/azure'
 import { DirectChatTransport, ToolLoopAgent, tool, type InferAgentUIMessage } from 'ai'
-import { fetch as expoFetch } from 'expo/fetch'
 import { z } from 'zod'
 import { getDb } from '../db/database'
 import { localDateISO } from '../domain/health'
+import { consumeStagedMealPhoto } from '../media/mealPhotos'
 import {
   confirmPendingNutritionEntry,
   deleteNutritionEntry,
@@ -22,7 +21,8 @@ import {
   setUserGoal,
   updateNutritionEntry,
 } from '../db/records'
-import type { AzureConfig } from './config'
+import type { GeminiConfig } from './config'
+import { createDemoGemini } from './geminiModel'
 
 type AppRouter = { push: (href: '/session' | '/track') => void }
 
@@ -42,33 +42,15 @@ ALWAYS retrieve the Practitioner's health data through Agent Tools rather than i
 In your FIRST reply in a new conversation, first use Agent Tools to gather the data for at most one concrete observation. Open with a warm greeting plus that one data-grounded observation in no more than two sentences, then answer the Practitioner's message. If no observation is available, greet warmly and answer without inventing one. After the first reply, be purely reactive: answer the current message without unprompted greetings, check-ins, or observations.`
 }
 
-function normalizeAzureBaseURL(endpoint: string): string {
-  const trimmed = endpoint.replace(/\/+$/, '')
-  if (trimmed.endsWith('/openai/v1') || trimmed.endsWith('/openai')) return trimmed
-  try {
-    // The provider appends `/v1` itself for classic *.openai.azure.com endpoints.
-    if (new URL(trimmed).hostname.endsWith('.openai.azure.com')) return `${trimmed}/openai`
-  } catch {
-    // Malformed override URLs fall through to the deploymentless default shape.
-  }
-  return `${trimmed}/openai/v1`
-}
 
 /** Creates the on-device agent; every data operation goes through the record layer. */
-export function createCoachAgent(config: AzureConfig, router: AppRouter) {
+export function createCoachAgent(config: GeminiConfig, router: AppRouter) {
   // Begin loading standing context with agent creation, then await it immediately before the first model call.
   const currentGoals = getDb().then((db) => getUserGoals(db))
-  const azure = createAzure({
-    apiKey: config.apiKey,
-    // This AIServices endpoint is deploymentless: pass the catalog model name directly.
-    baseURL: normalizeAzureBaseURL(config.endpoint),
-    useDeploymentBasedUrls: false,
-    // Expo's fetch implementation exposes a streaming ReadableStream on native.
-    fetch: expoFetch as typeof fetch,
-  })
+  const model = createDemoGemini(config)
 
   return new ToolLoopAgent({
-    model: azure(config.model),
+    model,
     prepareCall: async (options) => ({
       ...options,
       instructions: coachInstructions(localDateISO(Date.now()), await currentGoals),
@@ -126,11 +108,15 @@ export function createCoachAgent(config: AzureConfig, router: AppRouter) {
           restaurant: z.string().nullable().optional(), platform: z.enum(['swiggy', 'zomato']).nullable().optional(),
           items: z.array(z.object({ name: z.string(), calories: z.number().min(0), confidence: z.number().min(0).max(1).optional() })).optional(), confidence: z.number().min(0).max(1).optional(), source: z.enum(['manual', 'photo']).optional(),
         }),
-        execute: async (input: any) => insertNutritionEntry(await getDb(), {
-          name: input.name, calories: Math.round(input.calories), proteinG: input.proteinG ?? 0, carbsG: input.carbsG ?? 0, fatG: input.fatG ?? 0,
-          restaurant: input.restaurant ?? null, platform: input.platform ?? null, items: input.items ?? [{ name: input.name, calories: Math.round(input.calories) }],
-          confidence: input.confidence ?? 1, source: input.source ?? 'manual', status: input.source === 'photo' ? 'pending' : 'confirmed', meta: null,
-        }),
+        execute: async (input: any) => {
+          const photoUri = input.source === 'photo' ? consumeStagedMealPhoto() : null
+          return insertNutritionEntry(await getDb(), {
+            name: input.name, calories: Math.round(input.calories), proteinG: input.proteinG ?? 0, carbsG: input.carbsG ?? 0, fatG: input.fatG ?? 0,
+            restaurant: input.restaurant ?? null, platform: input.platform ?? null, items: input.items ?? [{ name: input.name, calories: Math.round(input.calories) }],
+            confidence: input.confidence ?? 1, source: input.source ?? 'manual', status: input.source === 'photo' ? 'pending' : 'confirmed',
+            meta: photoUri ? { photoUri } : null,
+          })
+        },
       }),
       updateMeal: tool({
         description: 'Immediately update an existing meal with corrected values.',
@@ -180,9 +166,9 @@ export function createCoachAgent(config: AzureConfig, router: AppRouter) {
         execute: async () => { router.push('/session'); return 'Opening your guided yoga session.' },
       }),
       startActivityTracking: tool({
-        description: 'Open run or walk GPS activity tracking now.',
-        inputSchema: z.object({ type: z.enum(['run', 'walk']) }),
-        execute: async ({ type }: any) => { router.push('/track'); return `Opening ${type} tracking.` },
+        description: 'Open a camera-guided running-in-place session with target cadence and voice pacing cues now.',
+        inputSchema: z.object({ type: z.literal('run') }),
+        execute: async ({ type }: any) => { router.push('/track'); return 'Opening camera-guided running in place.' },
       }),
     },
   })
@@ -190,6 +176,6 @@ export function createCoachAgent(config: AzureConfig, router: AppRouter) {
 
 export type CoachUIMessage = InferAgentUIMessage<ReturnType<typeof createCoachAgent>>
 
-export function createCoachTransport(config: AzureConfig, router: AppRouter) {
+export function createCoachTransport(config: GeminiConfig, router: AppRouter) {
   return new DirectChatTransport({ agent: createCoachAgent(config, router) })
 }

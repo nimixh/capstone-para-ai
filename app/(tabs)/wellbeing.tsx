@@ -23,7 +23,7 @@ export default function WellbeingScreen() {
   const steps = dailySeries(data.samples, 'steps', week)
 
   return (
-    <ScreenShell title="Wellbeing" subtitle="Last 7 days" testID="wellbeing-screen">
+    <ScreenShell title="Body" subtitle="Recovery signals · last 7 days" testID="wellbeing-screen">
       <AnimatedCard index={0} style={styles.card}>
         <View style={styles.cardHeader}>
           <View style={[styles.dot, { backgroundColor: colors.blue }]} />

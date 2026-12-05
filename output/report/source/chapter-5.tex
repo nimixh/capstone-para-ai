@@ -1,0 +1,226 @@
+\chapter{IMPLEMENTATION AND EXPERIMENTAL RESULTS}
+\section{Experimental Setup}
+The evaluation combines deterministic software tests, a browser integration fixture, real-provider smoke checks, and limited physical Android observations. Table~\ref{tab:testbed} specifies which parts of the system each setup includes. The distinction is necessary because a test can pass while bypassing camera inference, physical movement, or a real cloud connection.
+\begin{table}[H]\centering\caption{Testbed and evidence boundaries}\label{tab:testbed}\tablefont\begin{tabularx}{\textwidth}{P{1.15in}YY}\toprule Setup&Included&Excluded or not established\\\midrule
+Domain test runner&Compiled TypeScript rules and protocol checks&Camera, Android persistence runtime, real model\\
+Web test runner&PCM, transport double, pose frames, beat scheduler, camera constraints&Human motion and general device compatibility\\
+Cadence experiment&Actual CadenceTracker with synthetic 33-landmark input&MediaPipe inference and reference-counted real steps\\
+Browser UI fixture&Actual running screen, synthetic landmarks, controls and result emission&Physical running and calibrated camera accuracy\\
+Provider smoke checks&Real Gemini requests and live connection&Long-duration reliability and broad response safety\\
+Physical Android&Samsung SM-S906E, WebView, permissions, selected yoga/chat/meal flows&Multi-device coverage, full routine, physical running validation\\\bottomrule\end{tabularx}\end{table}
+The application configuration is listed in Table~\ref{tab:stack}. The movement engine uses the MediaPipe pose-landmarker-lite task in video mode with one pose, initially requesting a GPU delegate and falling back to CPU. Detection, presence, and tracking task thresholds are set to 0.5; product-level feature qualification uses additional thresholds. The test date is 5 December 2026. The source snapshot includes uncommitted final-development changes; the preceding repository HEAD alone does not identify the complete evaluated implementation.
+
+No public human-motion benchmark was evaluated end to end with this application. No recruited participant cohort, reference motion-capture system, calibrated step counter, calorimetry measurement, or controlled health-outcome study is part of the dataset. The physical retest is a bounded developer/practitioner observation on one device.
+
+\section{Experimental Analysis}
+\subsection{Data and Feature Extraction Workflow}
+The movement data path starts with a camera frame and MediaPipe landmarks. Yoga features include knee angles, relative wrist/elbow elevation, stance width, limb symmetry, and lateral torso offset. Features are scaled by visible body geometry rather than treated as real-world centimetres. Running uses shoulder, hip, knee, and ankle positions. Required points must be finite, inside the accepted image bounds, and confidence-qualified.
+
+For a knee angle with hip $H$, knee $K$, and ankle $A$, the geometric calculation is
+\begin{equation}
+\theta=\cos^{-1}\left(\frac{(H-K)\cdot(A-K)}{\lVert H-K\rVert\lVert A-K\rVert}\right)\frac{180}{\pi}.
+\end{equation}
+The implementation clips the cosine argument and rejects degenerate geometry. This is a projected image-space angle. Perspective and occlusion can change it; the report does not interpret it as a clinically measured joint angle.
+
+The cadence experiment supplies landmarks directly at 20 Hz for sixty seconds. It begins with four seconds of stationary geometry, then sets nominal alternating rates of 90, 110, and 140 SPM. From 48 to 52 seconds one ankle is moved outside the accepted frame. Input resumes at 110 SPM. The experiment samples the resulting tracker state once per second, including the endpoint. The complete trace contains 61 sampled observations and is saved with provenance in the evidence directory.
+
+No cleaning of human records is performed for this experiment because it contains no human records. Instead, deliberate invalid geometry tests the abstention path. The landmark confidence is set to 0.95 by the fixture; this value is not an empirically estimated accuracy. Generated dashboard records and UI fixtures are similarly excluded from claims about real health behaviour.
+
+\subsection{Performance Parameters}
+The report uses functional outcomes and implementation-defined metrics. For valid cadence samples $V$ and all saved samples $S$, the summary calculations are
+\begin{align}
+\overline{c} &= \frac{1}{|V|}\sum_{i\in V}c_i,\\
+\mathrm{coverage} &=100\frac{|V|}{|S|},\\
+\mathrm{onTarget} &=100\frac{|\{i\in V:|c_i-t_i|\leq\max(8,0.07t_i)\}|}{|V|}.
+\end{align}
+A valid sample has a non-null cadence and confidence of at least 0.58. The implementation rounds the displayed results. When no cadence samples are valid, average cadence and on-target percentage are null, rather than zero. Coverage is zero for an empty sample list.
+
+The current on-target calculation is sample-count based. Approximately one-second sampling makes it a useful prototype summary, but it is not exact duration weighting when scheduling intervals vary. It also excludes unmeasurable intervals from its denominator. Coverage is shown separately so a short well-measured fragment cannot masquerade as a completely observed session.
+
+Pose confidence and profile match are different quantities. The active browser pose engine requires every configured profile measurement to be qualified before reporting a match score. Its score weights the most limiting available profile rules. Confidence instead follows the required landmark/feature evidence. The phone's 59\% detection confidence and 100\% profile match are therefore compatible observations, not contradictory accuracy measurements.
+
+Latency distributions, frame-rate distributions, battery use, thermal behaviour, and reference-based sensing accuracy were not measured in the final test set. Configured timing thresholds are documented as algorithm parameters, not presented as measured QoS performance.
+
+\section{Working of the Project}
+\subsection{Procedural Workflow}
+The practitioner enters the app through the native shell. The local database opens and migrates as needed. Dashboard queries retrieve records, preserving source attribution. The Coach Agent can retrieve additional context through typed tools instead of inventing an unseen history. A manual entry is saved directly; a photo-derived meal is stored as a pending estimate. External integrations require their own grants.
+
+For movement, the practitioner opens a dedicated screen and enables the camera. The engine loads its sensing assets and displays framing feedback. In yoga, local preview recognition is available before spoken consent. This specifically addresses the defect found in the earlier device run, where measurements were hidden behind an active-session gate. Starting the session changes the lifecycle but does not remove the evidence gate: the target must still be observed before hold time can advance.
+
+For running, setup can assess framing without incrementing steps. The practitioner selects duration, target rhythm, and optional gradual progression. Start creates the active runtime and begins beat scheduling. The frame loop observes movement, updates cadence, selects a pacing band, samples the session, and occasionally sends Coach Context. Pause resets the cadence signal window while retaining the estimated step total. Resume requires explicit action. Finish creates an aggregate result and releases resources.
+
+The native host receives the terminal message, checks its version, mode, identity, timestamps, numeric bounds, and sample array, then saves it as an activity. The detail view reads the corresponding metadata and shows cadence information. A camera-guided run has no inferred route or distance. The procedural flow is illustrated in Figure~\ref{fig:runsequence}; Figure~\ref{fig:lifecycle} shows where progress is suspended or terminated.
+
+\subsection{Algorithmic Approaches Used}
+\textbf{Cadence signal.} Let $h$ be the absolute difference between mean hip height and mean shoulder height in normalised image coordinates. For accepted upright geometry, the raw alternating signal is
+\begin{equation}
+r=\frac{0.6(y_{RA}-y_{LA})+0.4(y_{RK}-y_{LK})}{h},
+\end{equation}
+where $A$ and $K$ denote ankle and knee. The filtered signal is $s_k=0.55s_{k-1}+0.45r_k$. Values above $0.09$ select one side, values below $-0.09$ select the other, and the middle region does not select a new side. These coefficients are prototype settings, not learned biomechanical constants.
+
+\begin{table}[H]\centering\caption{Cadence and cue-control parameters}\label{tab:cadenceparams}\tablefont\begin{tabularx}{\textwidth}{P{2in}P{1in}Y}\toprule Parameter&Value&Purpose\\\midrule
+Required landmark confidence&0.58&Abstain with uncertain body evidence\\
+Minimum torso span&0.08 image height&Reject unusable normalisation\\
+Signal hysteresis&$\pm0.09$&Suppress small sign fluctuations\\
+Accepted step interval&180--1800 ms&Reject rapid noise and reset long gaps\\
+Rolling window&12 s; last 14 timestamps&Bound cadence history\\
+Invalid tracking reset&400 ms&Clear unreliable signal history\\
+Stale frame threshold&500 ms&Remove old usable evidence\\
+No-step cadence timeout&2000 ms&Avoid showing a persistent old rhythm\\
+Base target selection&70--170 SPM&Practitioner control\\
+Optional progression&+5 SPM / 30 s; cap 180&Gradual opt-in target change\\
+Persistent band change&5 s&Avoid rapidly changing spoken cues\\
+Context cooldown&15 s&Limit unsolicited update frequency\\\bottomrule\end{tabularx}\end{table}
+The first qualified side establishes an anchor. A later opposite-side transition confirms alternating movement. The initial pair then contributes two estimated steps; subsequent accepted side changes contribute one. This avoids turning a fixed camera-perspective bias into repeated steps. Intervals are filtered, sorted, and reduced to a median. Cadence is $60{,}000/\mathrm{median}(\Delta t)$ in SPM. Table~\ref{tab:cadenceparams} lists the configured boundaries.
+
+\begin{figure}[H]\centering
+\fbox{\begin{minipage}{0.92\textwidth}\small\onehalfspacing
+\textbf{Algorithm 1: Confidence-qualified running observation}\par
+1. Reject a non-increasing or non-finite timestamp.\par
+2. Check both shoulders, hips, knees, and ankles. If unavailable, report framing feedback; reset signal history after persistent loss.\par
+3. Compute torso-normalised ankle/knee signal and smooth it.\par
+4. Select a side only beyond the hysteresis thresholds.\par
+5. Establish the first anchor; count only confirmed opposite-side transitions with acceptable timing.\par
+6. Retain a bounded timestamp window and calculate median interval.\par
+7. Return null cadence if evidence is stale, too few intervals exist, or stepping has stopped.\par
+8. Compare usable cadence with target; sample qualified state and optionally send sparse coaching context.
+\end{minipage}}
+\caption{Pseudocode corresponding to the implemented CadenceTracker and running loop.}\label{fig:algorithm}
+\end{figure}
+Algorithm~1 in Figure~\ref{fig:algorithm} exposes the distinction between step evidence and screen updates. It also explains why recovery does not immediately restore an old cadence: sufficient new intervals must first become available.
+
+\textbf{Yoga profiles and events.} The active browser engine calculates geometric features and compares them with broad configured ranges. A detected target and local lifecycle state govern hold accumulation. Persistent deviations become meaningful events rather than immediate speech for every frame. The standing sequence alternates Mountain with Chair and left/right Warrior II; configured base holds are five seconds, with two rounds. The physical test does not cover the entire configured sequence. Some pure-domain pose helpers use a simplified profile representation alongside the richer browser engine; their tests should not be interpreted as exhaustive validation of every live profile rule.
+
+\textbf{Beat and voice scheduling.} Web Audio schedules the local rhythm with a short look-ahead rather than relying on a JavaScript timer to trigger each audible beat exactly on time. If the event loop stalls, missed beats are skipped rather than replayed in a burst. A startup generation guard prevents a late audio initialisation from restarting sound after pause. Live audio uses little-endian 16-bit PCM, with microphone input encoded at 16 kHz and model playback at 24 kHz \cite{geminilive}. Interruption stops queued playback; tool cancellation prevents a cancelled action from executing.
+
+\textbf{Record reconciliation.} External identifiers are unique within a source for the relevant tables when present. Health Connect step records are grouped by local day and origin; the origin with the largest total is selected, with a preferred-origin tie break. Activity deduplication uses compatible types, start times within ten minutes, and a distance tolerance when both distances exist. Manual records take precedence over GPS-labelled records, then Health Connect. These are heuristics. They can lose partial complementary records or merge nearby distinct activities and should not be presented as a general proof of correctness.
+
+\subsection{Project Deployment}
+The session build runs web TypeScript checking, Vite, and single-file inlining, then generates the native-importable HTML module. The final source includes the portrait camera request and the redesigned running interface. Native TypeScript checking and the session build were rerun after the UI changes. The Android test package from the earlier device session used a reused native runtime and updated Hermes bundle; the latest visual redesign has browser verification and is not claimed as a physical-phone retest.
+
+The portrait change requests a 9:16 stream, inspects track settings, reapplies constraints when a landscape stream is negotiated, and releases the stream if correction fails. Automated tests cover these branches. The original phone observation that prompted the change was a landscape stream; the final portrait-camera behaviour still needs an active physical capture retest. A requested aspect ratio and passing stub-based tests are not sufficient to claim universal Android camera compatibility.
+
+\subsection{System Screenshots}
+Figures~\ref{fig:runsetup} and \ref{fig:runactive} show the implemented setup and active interfaces. The latter visibly identifies its synthetic input. Figure~\ref{fig:runsummary} shows the browser's terminal summary state. These screenshots document executable interface states, not design mockups or evidence of a real running session.
+\begin{figure}[p]\centering\includegraphics[height=6.0in,keepaspectratio]{figures/run-summary.png}\caption{Running summary from the synthetic browser interaction. Its numbers belong to a software fixture and do not measure a participant.}\label{fig:runsummary}\end{figure}
+Figure~\ref{fig:yogaphone} supplies a separate physical-device result: the saved partial yoga practice from the Android retest. No camera image of the practitioner is included. The displayed match and steadiness values are internal prototype metrics, not reference-validated measures of technique.
+\begin{figure}[p]\centering\includegraphics[height=6.0in,keepaspectratio]{figures/yoga-physical-saved-result.png}\caption{Saved activity after the bounded physical Android yoga retest: a 40-second ended session with Mountain/Chair hold records and 14 Pose Events. This does not establish completion of the full routine.}\label{fig:yogaphone}\end{figure}
+
+\section{Testing Process}
+\subsection{Test Plan}
+The plan begins with deterministic rules, proceeds to browser integration, then checks selected Android and real-provider paths. Negative tests are prioritised where a plausible display could conceal missing evidence: stationary steps, cropped ankles, stale camera frames, incomplete pose features, invalid bridge payloads, cancelled tools, and audio startup races. The target is observable behaviour with explicit failure handling, rather than a large test count by itself.
+\subsection{Features to Be Tested}
+The tested features include record-domain calculations, source deduplication policies, Health Connect mapping, pose qualification, routine controls, session statistics, session protocols, cadence, target progression, PCM conversion, live transport lifecycle, metronome scheduling, and portrait camera constraints. Integration checks add setup/active UI states, pause/resume, finish emission, and responsive layout. The physical check adds the actual Android camera/voice/persistence path for a limited yoga flow.
+\subsection{Test Strategy}
+Pure-domain tests compile independently of the native app. Web tests exercise source modules using deterministic inputs and transport/media doubles. Browser fixtures drive the actual UI while clearly substituting synthetic camera information. Real-provider checks establish connectivity and selected tool/audio behaviour. Physical tests are retained as narrative observations with screenshots and practitioner confirmation, because they do not have repeated trials or a population denominator.
+\subsection{Test Techniques}
+The suite uses equivalence classes, boundary values, malformed-message rejection, state-transition checks, and fault-oriented regressions. For example, a step signal is tested both as alternating motion and as fixed perspective bias. A pose score is tested with complete measurements and with one required feature missing. Live transport checks distinguish received tool calls, cancelled calls, interruption, and terminal resource release. These techniques target distinct failure modes instead of duplicating the implementation line by line.
+
+\subsection{Test Cases}
+\begin{longtable}{P{0.5in}P{1.85in}P{2in}P{0.7in}}
+\caption{Representative automated test cases}\label{tab:testcases}\\\toprule\tablefont ID&\tablefont Input or trigger&\tablefont Expected result&\tablefont Result\\\midrule\endfirsthead
+\toprule\tablefont ID&\tablefont Input or trigger&\tablefont Expected result&\tablefont Result\\\midrule\endhead
+\tablefont T01&\tablefont Stationary body with small jitter&\tablefont Zero invented steps; null cadence&\tablefont Pass\\[4pt]
+\tablefont T02&\tablefont Alternating 120-SPM fixture&\tablefont 120-SPM estimate; both sides counted&\tablefont Pass\\[4pt]
+\tablefont T03&\tablefont Fixed side/perspective bias&\tablefont No repeated step counts&\tablefont Pass\\[4pt]
+\tablefont T04&\tablefont Ankle outside frame&\tablefont Framing feedback; unavailable cadence&\tablefont Pass\\[4pt]
+\tablefont T05&\tablefont Visible body stops alternating&\tablefont Previous cadence clears&\tablefont Pass\\[4pt]
+\tablefont T06&\tablefont Camera stops producing frames&\tablefont Stale cadence and readiness clear&\tablefont Pass\\[4pt]
+\tablefont T07&\tablefont Pause/reset, then new steps&\tablefont Step total retained; paused gap excluded&\tablefont Pass\\[4pt]
+\tablefont T08&\tablefont Optional target progression&\tablefont Off by default; bounded gradual increase&\tablefont Pass\\[4pt]
+\tablefont T09&\tablefont Low-confidence summary sample&\tablefont Excluded from measured denominator&\tablefont Pass\\[4pt]
+\tablefont T10&\tablefont Invalid running bridge values&\tablefont Malformed result rejected&\tablefont Pass\\[4pt]
+\tablefont T11&\tablefont Full-body Mountain in preview&\tablefont Pose and confidence available before session&\tablefont Pass\\[4pt]
+\tablefont T12&\tablefont Missing required pose feature&\tablefont Profile score unavailable&\tablefont Pass\\[4pt]
+\tablefont T13&\tablefont Tracking loss after good pose&\tablefont No stale recognised pose&\tablefont Pass\\[4pt]
+\tablefont T14&\tablefont Coach begin without consent&\tablefont Rejected; local hold gate cannot be bypassed&\tablefont Pass\\[4pt]
+\tablefont T15&\tablefont 48-kHz microphone samples&\tablefont Correct 16-kHz PCM encoding path&\tablefont Pass\\[4pt]
+\tablefont T16&\tablefont Model audio interruption&\tablefont Queued playback stops&\tablefont Pass\\[4pt]
+\tablefont T17&\tablefont Cancelled or unknown tool call&\tablefont No cancelled action; unknown tool rejected&\tablefont Pass\\[4pt]
+\tablefont T18&\tablefont Running live-context setup&\tablefont Running controls/context without yoga prompts&\tablefont Pass\\[4pt]
+\tablefont T19&\tablefont Event-loop stall / startup pause&\tablefont No beat burst or late restart&\tablefont Pass\\[4pt]
+\tablefont T20&\tablefont Landscape camera negotiation&\tablefont Apply portrait constraints; release on failure&\tablefont Pass\\\bottomrule
+\end{longtable}
+
+\subsection{Test Results}
+The saved final automated run reports 38 passing domain/protocol tests and 18 passing web/audio/transport/camera tests, with zero failures in those suites. Table~\ref{tab:testcounts} gives the distribution. Representative expectations appear in Table~\ref{tab:testcases}; that table is not an additional set of twenty tests to add to the total.
+\begin{table}[H]\centering\caption{Automated test counts in the saved run}\label{tab:testcounts}\tablefont\begin{tabularx}{\textwidth}{Yrr}\toprule Test group&Passed&Failed\\\midrule
+Health calculations and activity deduplication&10&0\\
+Health Connect mapping/origin selection&4&0\\
+Pose, routine, coach controls&8&0\\
+Session protocol and statistics&5&0\\
+Running cadence and protocol&11&0\\\midrule
+Domain/protocol subtotal&38&0\\\midrule
+Gemini/audio transport&8&0\\
+Pose-frame feedback regressions&5&0\\
+Metronome scheduling&2&0\\
+Portrait camera constraints&3&0\\\midrule
+Web subtotal&18&0\\\midrule
+\textbf{Total}&\textbf{56}&\textbf{0}\\\bottomrule\end{tabularx}\end{table}
+Native TypeScript checking, web TypeScript checking, and the production single-file session build also pass. These results establish consistency for the exercised paths. They do not establish complete statement coverage, production security, camera accuracy across devices, or the absence of all defects.
+
+The browser UI fixture showed 109 SPM against a 110-SPM target with synthetic 0.95 tracking confidence. Pause froze the elapsed display, resume advanced it, and finish emitted one terminal result. There was no horizontal overflow at the checked 320, 390, 768, and 1280-pixel widths. Reduced-motion inspection showed animations disabled. No instrumented frame-pacing benchmark was collected, so smoothness is a design and bounded interaction result rather than a measured frame-rate claim.
+
+\section{Results and Discussions}
+\subsection{Deterministic Cadence Experiment}
+\begin{figure}[H]\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.96\textwidth,height=6.1cm,xlabel={Synthetic elapsed time (s)},ylabel={Cadence (steps/min)},xmin=0,xmax=60,ymin=0,ymax=160,grid=major,grid style={black!12},tick label style={font=\small},label style={font=\small},legend style={font=\footnotesize,at={(0.5,-0.26)},anchor=north,legend columns=2},unbounded coords=jump]
+\addplot[black!45,dashed,thick] table[x=seconds,y=input,col sep=comma]{figures/cadence.csv};\addlegendentry{Nominal fixture rate}
+\addplot[black,very thick] table[x=seconds,y=estimate,col sep=comma]{figures/cadence.csv};\addlegendentry{Tracker estimate}
+\addplot[black!65,dotted,thick] coordinates{(0,110)(60,110)};\addlegendentry{Selected target}
+\end{axis}
+\end{tikzpicture}
+\caption{Deterministic landmark-input experiment. Missing estimates at startup and 48--52 seconds reflect unavailable evidence; this is not a human cadence-accuracy trial.}\label{fig:cadencetrace}
+\end{figure}
+Figure~\ref{fig:cadencetrace} shows the actual output of the tracker, including its lag after input-rate changes. The rolling median intentionally smooths transitions. In this 20-Hz fixture, the stable estimates are 92 SPM for nominal 90, 109 for nominal 110, and 133 for nominal 140. These differences reveal timestamp quantisation and estimator behaviour under the specific generated signal. They should not be described as measured real-run error.
+
+\begin{table}[H]\centering\caption{Observed deterministic experiment summary}\label{tab:experiment}\tablefont\begin{tabularx}{\textwidth}{Yl}\toprule Quantity&Observed value\\\midrule
+Synthetic duration / observation rate&60 s / 20 Hz\\
+Saved summary observations&61, sampled at integer seconds\\
+Estimated steps at endpoint&97\\
+Mean of qualified cadence samples&107 SPM\\
+On-target share of qualified samples&44\%\\
+Measurement coverage of saved samples&82\%\\
+Deliberate missing-ankle interval&48--52 s\\\bottomrule\end{tabularx}\end{table}
+Table~\ref{tab:experiment} reports the fixture's summary without assigning it a health interpretation. The 44\% on-target value reflects the deliberately varying input and measured-sample denominator, not a participant's pacing ability. The coverage value reflects startup, occlusion, and reacquisition. The experiment supports the intended abstention and recovery behaviour while exposing the need for reference-based cadence evaluation at varied sampling rates.
+
+\subsection{Physical Android Observations}
+The first observed yoga flow ended after 59 seconds with zero Pose Events. The practitioner reported that Mountain and confidence were absent. Investigation found that local feature calculation and UI updates were gated behind an active-session state, while the captured close framing also omitted knees and ankles. The initial failure is retained in the evidence rather than counted as a successful pose trial.
+
+After the preview-feedback correction, the phone displayed Mountain with 59\% pose confidence and 100\% body visibility. During the active session the profile match reached 100\%, the hold counter advanced through the configured five-second hold, and the routine transitioned to Chair. The saved 40-second practice contained completed Mountain and Chair holds, one Chair correction, and 14 Pose Events. The practitioner independently confirmed seeing Mountain with a percentage and seeing the hold timer advance.
+
+The practitioner also confirmed hearing the live coach and successfully using the start/stop voice commands. On leaving the session, the Android camera/microphone privacy indicator was absent. This is useful evidence of the exercised cleanup path, but not a comprehensive resource-leak test. A complete two-round physical routine, broad framing variation, and physical running cadence were not verified.
+
+The real chat smoke check called daily-summary, wellbeing-trend, and insight tools and returned 7,047 steps, matching the dashboard used in that test. This verifies grounded retrieval; it does not turn the dashboard's demonstration context into a participant dataset. A meal-photo flow stored an almond-jar entry as a pending estimate with explicit uncertainty. Its energy value was not compared with weighed food or a nutrition reference and is not reported as accurate.
+
+\subsection{Comparison with Related Work}
+\begin{table}[H]\centering\caption{Comparison by task and evaluation boundary}\label{tab:comparison}\tablefont\begin{tabularx}{\textwidth}{P{1.1in}YY}\toprule System/work&Primary task&Comparison boundary\\\midrule
+BlazePose \cite{blazepose}&Body landmark estimation&Para reuses a pose-estimation task; it does not train or benchmark a competing detector\\
+Yoga monitoring studies \cite{swain,borthakur}&Pose classification/feature-based recognition&Para evaluates selected interaction and abstention paths, not matched-dataset accuracy\\
+GPTCoach \cite{gptcoach}&Personalised activity-coaching conversation&Para integrates immediate movement state; no comparable recruited-user study\\
+Behaviour-science LLM coaching \cite{hegde}&Guided activity dialogue&Para uses conservative grounded prompts; no matched dialogue-quality evaluation\\
+Health Connect aggregation \cite{hcaggregate}&Platform-priority duplicate handling&Para's daily-origin heuristic differs and needs platform-aggregate comparison\\\bottomrule\end{tabularx}\end{table}
+Table~\ref{tab:comparison} provides the requested related-work comparison without placing incompatible numbers on a common accuracy axis. The project cannot rank itself above published systems because the tasks, datasets, hardware, and endpoints differ. Its current contribution is an integrated prototype with traceable functional evidence.
+
+\section{Inferences Drawn}
+The strongest inference is that local domain controls can remain separate from cloud speech while still producing an integrated experience. The observed hold transition and synthetic running flow demonstrate this separation in selected paths. The camera-setup failure also shows that readiness feedback is a core functional requirement: useful sensing must be visible before the practitioner is asked to rely on it.
+
+The cadence experiment demonstrates both expected abstention and estimator limitations. Confidence-gated null values are preferable to persistent stale values, but the resulting coverage must remain visible. Smoothing improves stability at the cost of response delay. These are engineering trade-offs requiring further measurement, not evidence of an optimal algorithm.
+
+Finally, the evaluation supports prototype feasibility rather than clinical or behavioural effectiveness. The project has not established population accuracy, improved exercise safety, better health outcomes, or production reliability. Those claims require different evidence from functional test success.
+
+\section{Validation of Objectives}
+\begin{longtable}{P{0.4in}P{1.1in}P{3.7in}}
+\caption{Objective validation against available evidence}\label{tab:validation}\\\toprule\tablefont ID&\tablefont Status&\tablefont Basis and remaining boundary\\\midrule\endfirsthead
+\toprule\tablefont ID&\tablefont Status&\tablefont Basis and remaining boundary\\\midrule\endhead
+\tablefont O1&\tablefont Implemented; partially verified&\tablefont Eight-table schema, source identifiers, record functions, domain tests, and observed app reads/writes. Full migration/crash-atomicity matrix not evaluated.\\[5pt]
+\tablefont O2&\tablefont Demonstrated in bounded flow&\tablefont Preview confidence, Mountain hold, Chair transition, saved events, voice controls. Full two-round and varied-condition validation pending.\\[5pt]
+\tablefont O3&\tablefont Adapter implemented&\tablefont Bounded sender scan, structured parser, confidence status. Complete live-inbox ingestion and incremental-history coverage not established.\\[5pt]
+\tablefont O4&\tablefont Adapter and domain mapping tested&\tablefont Supported record mapping and origin-selection tests. No comprehensive wearable/device reconciliation study.\\[5pt]
+\tablefont O5&\tablefont Partial&\tablefont Stored-route presentation exists. Current running screen is camera-based; genuine outdoor GPS capture is not demonstrated.\\[5pt]
+\tablefont O6&\tablefont Demonstrated in selected flows&\tablefont Eighteen schemas and real-model retrieval/write/navigation paths. All-tool account/device matrix not completed.\\[5pt]
+\tablefont O7&\tablefont Partial&\tablefont 56 passing tests, synthetic trace, browser and phone observations. Final latency distributions and sensing accuracy study absent.\\[5pt]
+\tablefont R1&\tablefont Implemented; synthetic verification&\tablefont Cadence, beat, cues, controls, bridge and summary exercised with fixtures. Physical running/audio/portrait retest pending.\\\bottomrule
+\end{longtable}
+The completion boundary in Table~\ref{tab:validation} is intentionally narrower than some mid-semester completion statements. An honest final assessment must preserve the difference between an implemented component, an exercised flow, and a validated user outcome.

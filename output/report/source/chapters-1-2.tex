@@ -1,0 +1,217 @@
+\chapter{INTRODUCTION}
+\section{Project Overview}
+Para is a personalised health-monitoring prototype for Android. It brings activities, nutrition estimates, wellbeing measurements, and guided movement sessions into a common local record. Its purpose is to make those records usable in context: a practitioner can review a day, ask the Coach Agent about stored information, log a meal, or begin a camera-guided practice without moving between unrelated applications.
+
+The project has two related interaction timescales. The first is daily reflection, where stored records support summaries, trends, and conversation. The second is immediate movement feedback, where a camera observation may become outdated within a fraction of a second. Combining them requires different policies for storage, uncertainty, and response timing. A saved meal can be corrected later; a stale cadence value should disappear immediately rather than continue to guide movement.
+
+The implementation therefore separates the record system from the live sensing loop. SQLite holds durable application records. Typed Agent Tools provide the conversational model with controlled access to those records. During a movement session, MediaPipe produces landmarks inside a bundled browser engine embedded in the Android application. Local logic interprets the landmarks, updates visual feedback, and applies lifecycle gates. Gemini Live receives microphone audio and derived coaching context so that spoken interaction can accompany the session. Camera video is processed locally rather than supplied to the live voice model.
+
+The original health-monitoring scope includes wearable data and nutrition ingestion. Health Connect provides a standard Android integration point for supported records, while a Gmail adapter searches a bounded set of food-order senders. Both adapters preserve source identifiers so repeated imports can be reconciled. Manual entries and photo-assisted meals offer additional input paths. These mechanisms are implemented as a prototype; the report does not infer nutritional accuracy or complete account-integration coverage from the existence of an adapter.
+
+The final development period adds camera-and-beat running in place. This feature responds to a request for visible pacing guidance with an audible rhythm. Its measurable quantity is estimated cadence in steps per minute. A stationary phone camera does not measure distance travelled over the ground, so the feature does not display a derived minutes-per-kilometre pace, a route, or a physiological fitness estimate. The practitioner selects a comfortable target rhythm and receives feedback about whether the observed stepping rhythm is below, near, or above it.
+
+This report describes the working-tree implementation and verification evidence available on 5 December 2026. The submitted mid-semester report supplies the historical objective list and team details. Where its description differs from the executable final prototype, this report follows the implementation and states the remaining gap. In particular, route rendering is available for stored coordinates, but direct outdoor GPS run capture is not established by the current running screen. Likewise, local video processing does not imply that live microphone audio remains on the device.
+
+A typical daily interaction begins with a question about existing records rather than a request for a generic fitness plan. The practitioner may ask what activity is recorded today, inspect the source of a total, or correct a meal estimate. The Coach Agent can retrieve the relevant record through a tool and use the returned value in its reply. This creates an inspectable link between a displayed summary and its underlying data. The same interaction would be less trustworthy if the model supplied a plausible total without reading the local store.
+
+The movement interaction has a different information contract. At setup, the most useful fact may be that the ankles are outside the image. During active stepping, a usable cadence and a short cue become relevant. After tracking loss, the previous number is no longer suitable guidance even if it was recently correct. At the end, only a qualified summary should enter history. These changes in relevance explain why the project uses a lifecycle rather than a continuously running counter.
+
+Personalisation in this prototype therefore means selecting and interpreting context already available to the application. It does not mean training a new model on the practitioner's history or inferring an unobserved medical condition. Daily goals, stored records, the selected activity, and the current movement state shape the interaction. The user remains able to pause, stop, change a target, or correct an estimate. This is a deliberately limited but concrete form of personalised assistance.
+
+The combined design also makes data provenance visible as an engineering concern. A Health Connect step count, a generated demonstration activity, a manually logged meal, and a camera-derived session are not interchangeable observations. They may share a presentation surface, but retain different sources and limitations. Source-aware persistence is consequently part of the product's meaning, rather than only a database implementation detail. Later chapters show how that meaning is represented in records, tools, and evaluation evidence.
+
+\subsection{Technical Terminology}
+A \textit{Practitioner} is the person using the non-medical coaching experience. A \textit{Camera Preview} is an explicitly enabled setup period in which local sensing helps the practitioner frame the body. Preview is separate from a started coaching session: it must not accumulate exercise progress merely because a person is visible.
+
+A \textit{Pose Observation} is a confidence-qualified estimate of visible body configuration. A \textit{Target Pose Profile} consists of broad geometric ranges used by the prototype. Matching those ranges is an internal recognition condition, not proof of safe alignment. A \textit{Pose Event} represents a meaningful change such as tracking loss, pose entry, or a completed hold. A \textit{Coach Context} summarises selected observations for the spoken coach rather than forwarding every frame.
+
+\textit{Estimated Cadence} denotes the running-in-place rhythm inferred from alternating lower-body motion. \textit{Target Rhythm} is the selected beat rate. \textit{Measurement Coverage} is the proportion of sampled session observations with a usable cadence estimate. \textit{Time on Target}, as currently implemented, is the proportion of valid sampled observations within the target tolerance. It is not a clinical performance score.
+
+The \textit{Coach Agent} is the Home-tab conversational component. Its \textit{Agent Tools} read or change application records through the record layer. This agent differs from the live session coach, whose immediate context concerns current movement and session controls. \textit{Seed Data} means generated demonstration records; it is never treated as a participant dataset in the evaluation.
+
+\subsection{Problem Statement}
+The engineering problem is to integrate heterogeneous personal-health records and immediate camera-derived movement feedback in one mobile prototype while preserving source identity, making uncertainty visible, and preventing model-generated language from bypassing local session rules. A useful implementation must handle repeated records, partial permissions, missing landmarks, interrupted audio, and early session exit as ordinary states rather than exceptional afterthoughts.
+
+\subsection{Goal}
+The goal is an inspectable end-to-end prototype that connects local records, tool-mediated conversation, and confidence-qualified movement coaching on an Android phone. Success at this stage means reproducible functional behaviour with clearly bounded evidence. It does not mean demonstrated improvement in health, validated exercise technique, or production readiness.
+
+\subsection{Solution}
+The solution uses a layered mobile architecture. The native shell owns navigation, permissions, and persistence. A bundled WebView engine owns camera inference, local movement interpretation, visual session state, and browser audio. Versioned bridge messages carry session results to the native record layer. The conversational agent uses Gemini through the AI SDK; the live voice transport uses the Google GenAI SDK. Figure~\ref{fig:architecture} later shows these boundaries and their external data flows.
+
+\section{Need Analysis}
+Wearable sensing and digital activity support offer several complementary forms of information. A review by Kristoffersson and Lindén describes a broad range of wearable physical-activity monitoring systems, illustrating why device data is relevant to personalised monitoring while also showing the diversity of sensors and application contexts \cite{wearables}. This project addresses a practical integration need within that setting: records from multiple origins must retain their meaning when presented together.
+
+Conversation provides another route to personalisation. GPTCoach investigates an LLM-based physical-activity onboarding interaction that combines conversational context with wearable information \cite{gptcoach}. Hegde \textit{et al.} investigate ways to guide activity-coaching dialogue using behaviour-science knowledge \cite{hegde}. These studies motivate grounded interaction, but they do not establish the effectiveness of Para's live camera feedback. The current project tests the software mechanisms needed to connect a coach with records and observations before attempting an outcome study.
+
+Camera sensing can add immediate, local information without requiring a dedicated wearable for every session. BlazePose demonstrates a mobile-oriented body-keypoint approach, while yoga research explores classification from images and geometric features \cite{blazepose,swain,borthakur}. For a practitioner facing a phone, however, the system must also explain when the body cannot be measured. The missing-confidence issue found during the phone test showed that a rendered skeleton alone does not provide adequate setup feedback.
+
+The significance of this work is therefore an integration and interaction contribution: a consistent record model, explicit preview and session boundaries, and a coach grounded in qualified observations. The prototype can demonstrate these mechanisms on existing hardware. Whether they improve adherence, technique, or wellbeing requires a separate study with suitable participants, reference measurements, and oversight; those effects are not inferred here.
+
+\section{Research Gaps}
+The following gaps are framed as requirements for this prototype, rather than claims that no existing system addresses them.
+\begin{enumerate}
+\item \textbf{Landmark estimation to actionable abstention.} Mobile pose estimation supplies keypoints \cite{blazepose,mediapipe}; the application still needs rules for incomplete framing and uncertain features. Para adds missing-body feedback and withholds progress when required evidence is unavailable.
+\item \textbf{Pose classification to temporal session control.} Yoga classification studies examine pose recognition \cite{swain,borthakur}. A guided application also needs explicit consent, validated hold accumulation, pause, and terminal outcomes. These are handled by local lifecycle logic.
+\item \textbf{Conversational personalisation to immediate movement grounding.} Activity-coaching dialogue research motivates contextual responses \cite{gptcoach,hegde}. Para explores a separate live context for movement changes, with sparse cues rather than treating every video frame as a conversational turn.
+\item \textbf{Multiple records to source-aware totals.} Health Connect documentation identifies duplicate-source aggregation as a concern \cite{hcaggregate}. Para uses source identifiers and a daily origin-selection heuristic; it also identifies the limitations of that heuristic relative to platform aggregation.
+\item \textbf{Nutrition extraction to qualified records.} Email and image inputs can produce structured entries, but an order does not prove consumption and an image does not establish portion mass. The prototype stores confidence and review status. Gmail synchronisation guidance also separates full scans from true incremental history processing \cite{gmailsync}; the current bounded scan is not represented as a complete incremental client.
+\item \textbf{Functional demonstrations to valid evaluation claims.} A successful synthetic stepping trace does not establish physical cadence accuracy, just as a recognised pose does not establish safe form. The evaluation separates deterministic software tests, browser integration observations, and a bounded physical-phone retest.
+\end{enumerate}
+
+\section{Problem Definition and Scope}
+The implemented scope covers an Android health dashboard, SQLite records, persistent conversations, eighteen Home Agent Tools, manual and photo-assisted food logging, Gmail and Health Connect adapters, camera-based yoga coaching, and running-in-place rhythm coaching. Stored activity routes can be displayed on an interactive map. The movement engine is also executable in a browser for development and controlled tests.
+
+The prototype supports one visible practitioner and a fixed camera viewpoint. Yoga recognition is limited to Mountain, Chair, and left/right Warrior II. Running recognises alternating steps rather than arbitrary sports actions. Voice coaching is conservative wellness guidance about rhythm, framing, rest, and stopping. Diagnosis, rehabilitation, clinical risk estimation, heart-rate inference from video, and claims of certified alignment are outside scope.
+
+The current report does not treat iOS as an evaluated release target. Background outdoor run tracking, a production backend, multi-user accounts, encrypted backup, institutional plagiarism clearance, and a controlled longitudinal user study are also outside the demonstrated implementation.
+
+\section{Assumptions and Constraints}
+\begin{table}[H]\centering\caption{Operating assumptions and their consequences}\label{tab:assumptions}\tablefont
+\begin{tabularx}{\textwidth}{P{1.2in}YY}\toprule Assumption & Engineering consequence & Failure response\\\midrule
+One person, fixed phone & Relative 2D geometry is meaningful only within the visible scene & Explain missing body regions; withhold unsupported estimates\\
+Full lower body visible & Knees and ankles are required for running rhythm & Clear cadence when tracking is lost\\
+Usable device resources & WASM and GPU/CPU inference share resources with UI and audio & GPU fallback to CPU; no guaranteed frame-rate claim\\
+Network for cloud features & Chat, parsing, and live voice need a reachable provider & Local visual feedback and direct controls remain separate\\
+Permissions are partial & Health Connect grants can differ by record type & Read only granted types; retain unavailable status\\
+Estimates can be wrong & Confidence is evidence quality, not calibrated correctness & Expose uncertainty; allow correction and review\\\bottomrule
+\end{tabularx}\end{table}
+Local records persist without a network round trip. That does not make the complete app offline: model calls require connectivity, and the movement engine currently loads its MediaPipe WASM and pose model from public URLs. A first launch or cache miss can therefore require network access before local inference is available.
+
+The test build uses device-side provider credentials. This simplifies a limited prototype but is unsuitable as a production secret boundary. The evaluation is also constrained to one physical Android phone and a limited set of observed flows. Table~\ref{tab:assumptions} records the assumptions that most directly affect interpretation of the results.
+
+\section{Standards}
+The report uses numbered requirements and UML-style design views to make behaviour traceable. These are documentation conventions rather than claims of formal certification. Gmail authorisation uses OAuth through Expo AuthSession with the PKCE mechanism intended for public clients \cite{pkce}. Gmail access is read-only, but scope restriction alone does not establish compliance with Google's user-data policy \cite{googlepolicy}.
+
+The media pipeline uses browser capture constraints, Web Audio, and WebSocket-based live interaction. The portrait correction checks negotiated track settings because requested dimensions are not themselves proof of the delivered format \cite{mediaconstraints}. SQLite provides the durable storage mechanism; WAL is enabled in the initial schema creation \cite{sqlitewal}. No medical-device, security-audit, accessibility-certification, or statutory-compliance claim is made.
+
+\section{Objectives}
+Table~\ref{tab:objectives} retains the objective identifiers recorded in the mid-semester report \cite{midsem}. That document labels them approved objectives; this report uses them as the historical baseline and separately records the final implementation status. The running extension is a later product requirement, not represented as a retrospectively panel-approved objective.
+\begin{table}[H]\centering\caption{Historical objectives and final evaluation questions}\label{tab:objectives}\tablefont
+\begin{tabularx}{\textwidth}{P{0.35in}YY}\toprule ID & Objective recorded at mid-semester & Final evaluation question\\\midrule
+O1 & Local SQLite store and idempotent ingestion & Are schema and source identity implemented and tested?\\
+O2 & On-device yoga observations, events, and voice & Do confidence gates and routine transitions behave correctly?\\
+O3 & Gmail nutrition ingestion & Is the bounded parser/import path implemented, with qualified estimates?\\
+O4 & Health Connect synchronisation & Are supported records mapped and duplicates handled?\\
+O5 & GPS tracking and route display & Which route capabilities are implemented, and is real capture demonstrated?\\
+O6 & Tool-mediated conversational coach & Can a real model retrieve records and invoke typed application actions?\\
+O7 & Functional, integrity, and latency evaluation & What was actually measured, and what remains unevaluated?\\
+R1 & Later running-in-place extension & Do synthetic steps drive cadence, cues, pause, and aggregate results?\\\bottomrule
+\end{tabularx}\end{table}
+
+\section{Methodology Used}
+The work follows iterative prototype engineering: establish a domain contract, implement it behind a narrow adapter, test deterministic rules, integrate the UI, then exercise selected real-device paths. Source inspection is used to distinguish implemented behaviour from historical plans. Controlled landmark fixtures isolate movement logic from camera inference. Physical-phone observations then check whether the integrated pipeline works under a real framing condition. Chapter~3 explains why this evidence supports a descriptive engineering investigation rather than a controlled efficacy experiment.
+
+\section{Project Outcomes and Deliverables}
+The deliverables are the Android application source, a bundled browser movement engine, versioned session-result contracts, local record and integration adapters, automated tests, verification notes, and this technical report. The final active provider path is Gemini. The running extension adds cadence estimation and beat-based guidance while retaining yoga as a separate activity.
+
+The principal demonstrated outcome is functional integration. The project has not produced a validated human-movement dataset, a clinical outcome, a published accuracy benchmark, or a production distribution approval. Chapter~5 identifies which deliverables have executable tests and which have only implementation evidence or limited manual coverage.
+
+\section{Novelty of Work}
+The contribution is the product-specific composition of existing technologies: source-aware local records, schema-bounded agent actions, confidence-qualified movement feedback, and a session lifecycle that remains locally enforceable while a language model provides speech. The cadence estimator and Pose Event policies are bespoke application logic. React Native, MediaPipe, Gemini, SQLite, and the integration SDKs are reused rather than claimed as original algorithms. No claim of first-of-its-kind novelty is made.
+
+\chapter{REQUIREMENT ANALYSIS}
+\section{Literature Survey}
+\subsection{Related Work}
+The literature review separates sensing research, dialogue research, and platform integration guidance. This distinction matters because they evaluate different outcomes. A pose classifier can report label accuracy on a dataset, whereas an activity-coaching study can evaluate a conversation. Neither quantity directly measures the correctness of a mobile application's session lifecycle.
+
+\begin{longtable}{P{1.0in}P{1.3in}P{1.2in}P{1.6in}}
+\caption{Research literature and relevance to Para}\label{tab:literature}\\\toprule
+\tablefont Work & \tablefont Approach & \tablefont Relevant finding & \tablefont Boundary for this project\\\midrule\endfirsthead
+\toprule\tablefont Work&\tablefont Approach&\tablefont Relevant finding&\tablefont Boundary for this project\\\midrule\endhead
+\tablefont Bazarevsky et al., 2020 \cite{blazepose} & \tablefont Mobile-oriented landmark detection and tracking & \tablefont Produces 33 body keypoints & \tablefont Provides a sensing foundation; its reported device performance is not Para's measured frame rate.\\[5pt]
+\tablefont Swain et al., 2022 \cite{swain} & \tablefont Deep-learning yoga pose monitoring & \tablefont Examines recognition of yoga configurations & \tablefont Motivates pose recognition; Para uses pretrained sensing and explicit geometric rules rather than training that model.\\[5pt]
+\tablefont Borthakur et al., 2023 \cite{borthakur} & \tablefont Keypoint-derived angles with machine-learning classifiers & \tablefont Shows the usefulness of geometric features & \tablefont Para's thresholds are prototype settings, not the paper's trained classifier or accuracy result.\\[5pt]
+\tablefont Hegde et al., 2024 \cite{hegde} & \tablefont Behaviour-science guidance for LLM activity dialogue & \tablefont Investigates priming and response selection & \tablefont Supports grounded coaching design; Para does not claim to reproduce the study's intervention.\\[5pt]
+\tablefont Jörke et al., 2025 \cite{gptcoach} & \tablefont LLM physical-activity onboarding with wearable context & \tablefont Combines conversation and personal activity information & \tablefont Para adds immediate camera context; its usability and health effects require separate evaluation.\\[5pt]
+\tablefont Kristoffersson and Lindén, 2022 \cite{wearables} & \tablefont Systematic review of wearable activity monitoring & \tablefont Describes varied sensing applications & \tablefont Motivates interoperability; it does not validate Para's imported values or cadence estimates.\\\bottomrule
+\end{longtable}
+
+Table~\ref{tab:literature} is a synthesis by topic. The survey was distributed by area as recorded in the mid-semester report: pose estimation and yoga recognition (Rishav Kumar), LLM activity coaching (Nimish Badgujar), wearable sensing (Harnoor Singh Antall), image-assisted dietary assessment (Atul Raj), and GPS/mobility measurement (Ayush Chutani). Published performance figures are not imported into Para's results.
+
+\subsection{Research Gaps of Existing Literature}
+The reviewed work gives a foundation for keypoint extraction, geometric interpretation, and conversational support. The project-specific gap lies between these components: an application must decide when an observation is usable, when a state transition is permitted, which facts may be spoken, and what survives as a durable record. Section~1.3 turns these integration questions into explicit gaps without asserting universal absence in the literature.
+
+There is also an evaluation gap between recognising a pose in a static dataset and maintaining a trustworthy live display. Camera dropout, delayed audio, and permission changes are integration events. They require fault-oriented tests in addition to recognition samples. This report therefore evaluates stale-value removal and session controls alongside positive examples.
+
+\subsection{Detailed Problem Analysis}
+Three classes of uncertainty shape the design. \textit{Observation uncertainty} occurs when landmarks are hidden or unreliable. The correct response is abstention, not a plausible-looking number. \textit{Semantic uncertainty} occurs when an email or meal image does not establish portion size or consumption. The correct response is an estimated record with review status. \textit{Execution uncertainty} occurs when a model request, bridge message, or save operation fails. The correct response is an explicit recoverable state rather than silently counting a session as saved.
+
+Repeated ingestion introduces another distinction: idempotency concerns the same source record arriving again, whereas deduplication concerns different records that may describe the same real-world activity. Unique source identifiers address the first case. Time/type/distance heuristics address the second imperfectly. The report avoids describing either as a universal guarantee of duplicate-free health information.
+
+\subsection{Survey of Tools and Technologies Used}
+MediaPipe provides the existing pose-estimation task, avoiding the need to collect a training dataset for a new detector \cite{mediapipe}. React Native and Expo provide the mobile shell and platform integrations. SQLite supplies local persistence through Expo's adapter \cite{exposqlite}. The AI SDK provides tool-mediated model interaction \cite{aisdk}; Google GenAI supplies live audio transport \cite{geminilive}. Gmail and Health Connect remain separate adapters because their permission, identity, and data semantics differ.
+
+An embedded browser engine makes the movement pipeline reusable in desktop verification and Android WebView execution. This comes with explicit costs: browser media policies, model-asset availability, bridge validation, and competition between inference and rendering. A native-only pipeline could reduce some seams, but the current shared engine is the final exercised implementation.
+
+\subsection{Summary}
+Para builds on pretrained sensing and existing model SDKs. Its engineering work concerns domain meaning and integration rather than model training. It differs from the reviewed sensing papers by implementing a complete preview-to-result interaction, and from the reviewed dialogue systems by introducing immediate camera-derived movement context. These differences define the system being built, not evidence that it outperforms those systems.
+
+\section{Software Requirements Specification}
+\subsection{Introduction}
+\subsubsection{Purpose}
+The SRS defines observable prototype behaviour and ties it to an evaluation method. It separates requirements that can be checked with deterministic inputs from those that need real accounts, device sensors, or a participant-facing study.
+\subsubsection{Intended Audience and Reading Suggestions}
+The intended readers are faculty evaluators, the project mentor, implementers, and testers. Chapter~4 explains design boundaries; Chapter~5 contains the experimental setup, test cases, results, and limitations. A reader assessing completion should use the objective-validation table rather than infer completion from screenshots alone.
+\subsubsection{Project Scope}
+The product is an Android demonstration application with local records and cloud-assisted language interaction. It serves non-medical wellness use. The evaluated scope includes yoga and running-in-place interaction; it does not include a validated outdoor running tracker or a medical monitoring service.
+
+\subsection{Overall Description}
+\subsubsection{Product Perspective}
+The application is a local client with optional external integrations. No project backend mediates the current model calls. Android permission interfaces, Gmail authorisation, and cloud model services are outside the application's trust boundary. The record layer provides a common internal interface so presentation and conversation do not each implement their own SQL rules.
+\subsubsection{Product Features}
+\begin{longtable}{P{0.6in}P{2.65in}P{1.85in}}
+\caption{Functional requirements and verification routes}\label{tab:functional}\\\toprule\tablefont ID&\tablefont Requirement&\tablefont Verification route\\\midrule\endfirsthead
+\toprule\tablefont ID&\tablefont Requirement&\tablefont Verification route\\\midrule\endhead
+\tablefont FR01&\tablefont Persist source-tagged activity, metric, nutrition, and conversation records.&\tablefont Schema inspection and app read/write observations.\\[4pt]
+\tablefont FR02&\tablefont Reconcile repeated external records using stable source identifiers.&\tablefont Record-layer inspection; mapping and duplicate-policy tests.\\[4pt]
+\tablefont FR03&\tablefont Expose typed tools for summaries, records, goals, and session navigation.&\tablefont Schema inspection and real-model tool invocation.\\[4pt]
+\tablefont FR04&\tablefont Display camera framing and qualified pose feedback before yoga consent.&\tablefont Pose-frame regressions and physical-phone retest.\\[4pt]
+\tablefont FR05&\tablefont Accumulate yoga holds only with active lifecycle and valid evidence.&\tablefont Routine/control tests and observed hold transition.\\[4pt]
+\tablefont FR06&\tablefont Estimate running cadence only from qualified alternating movement.&\tablefont Stationary, jitter, alternating, cropped, and stale-frame fixtures.\\[4pt]
+\tablefont FR07&\tablefont Provide a target beat, local pacing cue, pause, and finish controls.&\tablefont Audio scheduler tests and browser integration.\\[4pt]
+\tablefont FR08&\tablefont Save aggregate session results through a validated native bridge.&\tablefont Protocol tests; yoga result observed on phone.\\[4pt]
+\tablefont FR09&\tablefont Parse bounded Gmail order input with confidence and review status.&\tablefont Source inspection; structured parsing smoke check.\\[4pt]
+\tablefont FR10&\tablefont Map permitted Health Connect records and retain origin metadata.&\tablefont Domain mapping tests and adapter inspection.\\[4pt]
+\tablefont FR11&\tablefont Release camera, microphone, and scheduled sound when leaving.&\tablefont Transport cleanup tests and physical privacy-indicator observation.\\\bottomrule
+\end{longtable}
+
+Table~\ref{tab:functional} ties each functional requirement to an explicit verification route. Adapter existence alone is distinguished from completed account or device testing.
+
+\subsection{External Interface Requirements}
+\subsubsection{User Interfaces}
+Home presents the Coach Agent and daily context. Movement presents activities and entry points to sessions. Food presents nutrition records and review actions. Body presents wellbeing trends. Dedicated session screens use large current measurements, short feedback, and direct pause/end actions. The running view is portrait-oriented and separates the measured cadence from the target beat.
+\subsubsection{Hardware Interfaces}
+The phone requires a camera for movement sensing, a microphone and speaker for live voice, and adequate resources for browser inference. A smartwatch is optional; data is obtained through Health Connect rather than a bespoke watch protocol. The physical verification device is a Samsung SM-S906E. No additional sensing hardware was constructed for this prototype.
+\subsubsection{Software Interfaces}
+The native/browser boundary exchanges JSON messages with a version and message type. The running terminal payload includes session identity, timestamps, duration, estimated steps, cadence summary, coverage, and sampled rhythm observations. SQLite is accessed through record functions. Gemini chat and live APIs are distinct clients. Gmail uses OAuth bearer tokens and read-only endpoints; Health Connect uses Android-granted record permissions.
+
+\subsection{Other Non-functional Requirements}
+\subsubsection{Performance Requirements}
+The visual cadence loop must not wait for a cloud response. A stale camera frame must remove usable running evidence after 500 ms, and cadence must become unavailable after two seconds without a qualified step transition. These are implemented policy thresholds, not measured service-level guarantees. Actual end-to-end cue latency, thermal behaviour, dropped frames, and long-run battery use remain evaluation tasks.
+\subsubsection{Safety Requirements}
+The prototype must offer immediate direct controls and respond conservatively to stop or discomfort language. It must abstain from judging form or pacing when evidence is missing. No displayed confidence percentage may be interpreted as a probability of safety. Progress and coaching should depend on explicit session state; camera preview must remain preparatory.
+\subsubsection{Security Requirements}
+The design should minimise retained movement data and avoid logging credentials. The prototype processes video locally and persists session aggregates rather than raw running landmarks. However, model keys and Gmail tokens currently reside in client-side configuration/storage, and selected cloud requests contain microphone audio, health context, email text, or meal images. A production revision needs stronger credential storage, server-issued short-lived access, explicit disclosures, and a completed provider-policy review.
+
+\section{Cost Analysis}
+The prototype reuses a phone, development computer, and existing network access. No verified purchase ledger is available for these existing assets, so the report does not assign invented acquisition prices. Open-source libraries reduce the need for custom infrastructure but do not eliminate engineering, hosting, or model-service costs.
+
+\begin{table}[H]\centering\caption{Cost categories and accounting boundary}\label{tab:cost}\tablefont\begin{tabularx}{\textwidth}{P{1.25in}YY}\toprule Category&Use in prototype&Cost evidence\\\midrule
+Phone and computer&Existing development and test hardware&No new hardware purchase documented\\
+Libraries and tools&Frameworks, database, inference runtime, build tooling&No paid licence purchase documented; retain applicable licences\\
+Model service&Chat, parsing, image estimation, live audio&Usage-dependent; no reconciled billing export supplied\\
+Network and distribution&Asset downloads, APIs, sideloaded test build&No separate metered-cost study\\
+Engineering time&Implementation, debugging, testing, reporting&No verified per-member time ledger\\\bottomrule\end{tabularx}\end{table}
+A repeatable service-cost calculation would use provider-billed input, output, cached, and audio units for the exact configured models, multiplied by the applicable rates, plus any backend costs. Table~\ref{tab:cost} records the current accounting boundary. Sparse coaching contexts can reduce request volume, but no monetary saving is claimed without a matched usage comparison.
+
+\section{Risk Analysis}
+\begin{table}[H]\centering\caption{Principal prototype risks and residual limitations}\label{tab:risks}\tablefont\begin{tabularx}{\textwidth}{P{1in}YY}\toprule Risk&Implemented response&Residual limitation\\\midrule
+Poor framing&Missing-body feedback and confidence gates&No broad lighting, clothing, or body-diversity validation\\
+Stale movement values&Frame/step timeouts and signal reset&Real-device scheduling stalls need wider testing\\
+Misleading speech&Derived context, short-cue instructions, local controls&Prompt restrictions cannot guarantee all model output\\
+Duplicate totals&Source identifiers and origin/activity heuristics&Heuristics can select incomplete totals or merge distinct activities\\
+Nutrition uncertainty&Confidence, pending status, editable entries&Portion mass and consumption are not measured\\
+Credential exposure&Ignored local environment; no keys in report&Client-distributed credentials remain extractable\\
+Network failure&Local visual loop and direct controls&Initial model assets and cloud features need connectivity\\
+Premature validation claim&Separate synthetic, manual, and automated evidence&Physical running and broad outcome evaluation remain pending\\\bottomrule\end{tabularx}\end{table}
+The risks in Table~\ref{tab:risks} guide the test plan. They are not converted into numerical probabilities because the project has no empirical frequency model for them. The most consequential remaining work is to validate sensing under varied real conditions and harden the boundary between sensitive client data and cloud services.

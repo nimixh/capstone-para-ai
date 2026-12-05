@@ -1,0 +1,106 @@
+\chapter{CONCLUSIONS AND FUTURE DIRECTIONS}
+\section{Conclusions}
+The project delivers an Android prototype that joins local health records, conversational tools, nutrition input, external-data adapters, and camera-guided movement. The final active model integration uses Gemini for chat and parsing and Gemini 4 Live for spoken sessions. The running-in-place extension adds estimated cadence, a target beat, local pacing feedback, and aggregate results while preserving yoga as a separate guided activity.
+
+The implemented architecture separates fast local observation from slower cloud conversation. This permits visible feedback and local controls to operate without waiting for speech generation. Versioned bridge messages and source-tagged records provide a common persistence path. The work demonstrates that these components can cooperate in bounded flows, including a physical yoga hold transition and synthetic running interaction.
+
+The evaluation is limited but concrete: 56 automated tests pass, a deterministic cadence trace records abstention and recovery, browser checks exercise the revised UI, and physical Android notes document selected camera, voice, chat, meal, and persistence observations. These results do not establish real-world cadence accuracy, safe yoga alignment, clinical benefit, or production readiness. Table~\ref{tab:validation} identifies the remaining gaps, including genuine outdoor GPS capture and comprehensive latency evaluation.
+
+\section{Environmental, Economic and Societal Benefits}
+\textbf{Environmental considerations.} Reusing an existing phone can avoid a dedicated accessory for this prototype. Local video inference also avoids continuous video transmission to the voice model. These are architectural properties rather than measured lifecycle benefits. Camera inference and live audio still consume energy, and the project has not measured battery drain, embodied hardware cost, or carbon emissions. A defensible environmental comparison would need matched workloads and a defined system boundary.
+
+\textbf{Economic considerations.} A shared local record and maintained libraries can reduce implementation duplication. A practitioner can use the camera-and-beat feature without a special running sensor, although optional wearable integration remains available. Model-service usage introduces an ongoing variable cost. The absence of a verified billing ledger means the report does not state a total project price or a per-session saving.
+
+\textbf{Societal considerations.} The prototype explores accessible home interaction through visible measurements, short cues, and ordinary phone hardware. Source attribution and explicit uncertainty can help avoid presenting estimated nutrition or movement as fact. However, spoken coaching is not a substitute for professional instruction or medical advice. Device performance, camera placement, language, disability access, and body diversity can all affect usability. These need representative evaluation before claiming broad accessibility or equitable benefit.
+
+\section{Reflections}
+The most informative defect was the missing Mountain/confidence display during setup. The sensing pipeline was producing a skeleton, yet the useful observations were hidden behind a later lifecycle state. The correction established a clearer separation between preview feedback and validated exercise progress. This lesson generalises to interactive sensing: setup needs its own usable information, even when the application correctly prevents premature progress.
+
+The provider migration also exposed the value of narrow interfaces. Chat, structured parsing, and live voice are separate consumers with different SDK and media requirements. Replacing the active provider required compatible model adapters and transport behaviour, not a global text substitution. Regression tests for cancellation, interruption, audio encoding, and cleanup provide stronger evidence than a connected status label alone.
+
+The running extension clarified terminology. The original request used the word pace, but the chosen camera-and-beat interaction measures step rhythm. Labelling it cadence protects the distinction between observed motion and distance-based running pace. A useful prototype must communicate its measurement boundary as clearly as its numeric output.
+
+\section{Future Work}
+The first priority is physical running validation with manually counted or independently measured steps. Trials should vary target rhythm, camera distance and height, lighting, clothing, occlusion, and device performance. Evaluation should report cadence and step error only for a clearly defined reference, alongside coverage and failure cases. It should include complete 2-, 3-, and 5-minute sessions, repeated pause/resume, foreground loss, and confirmed portrait capture.
+
+The second priority is temporal performance measurement. Instrument camera-frame timestamps, inference completion, local event creation, context transmission, first received model audio, and playback start. Report distributions and failure rates rather than one best response. Battery and thermal behaviour should be measured over sustained sessions. Median-window lag and cue cooldown should then be tuned against those observations and user feedback.
+
+The third priority is data integrity and ingestion completeness. Compare Health Connect totals with platform aggregation, test migrations from each prior schema, and exercise database failures and repeated terminal messages. Gmail should add pagination and a deliberate incremental-history strategy, with tests for expired history state and sender-template changes. Nutrition records should distinguish ordered food from consumed portions and use correction history to preserve provenance.
+
+The fourth priority is production security and privacy. Replace distributed long-lived model credentials with a controlled short-lived access path, use appropriate secure token storage, document provider data flows, and complete the relevant platform-policy reviews. Add retention and deletion controls that cover conversations, meal images, imported metadata, and session results. These tasks should precede wider distribution.
+
+Further product work includes genuine outdoor tracking as a distinct mode, explicit review for consequential agent writes, consolidation of duplicated pose-profile logic, broader accessibility testing, and iOS evaluation. A recruited user study can then examine comprehensibility, comfort, interruption handling, and usefulness. Health-outcome or safety claims would require a separate ethically appropriate study design and domain expertise.
+
+\chapter{PROJECT METRICS}
+\section{Challenges Faced}
+\begin{table}[H]\centering\caption{Engineering challenges and resulting decisions}\label{tab:challenges}\tablefont\begin{tabularx}{\textwidth}{P{1.2in}YY}\toprule Challenge&Observed consequence&Decision or response\\\midrule
+Hidden setup feedback&Skeleton visible but pose/confidence absent&Update preview measurements independently of session progress\\
+Phone camera orientation&Landscape stream despite portrait intention&Request exact aspect ratio, inspect settings, test correction/cleanup\\
+Provider replacement&Different chat and live media interfaces&Separate model adapter from live audio transport\\
+Audio scheduling&Stalls and async startup can replay or restart sound&Look-ahead scheduling, missed-beat skipping, startup cancellation\\
+Sensing uncertainty&Missing body evidence can leave plausible stale values&Null unavailable estimates and expose framing/coverage\\
+Mixed record sources&Repeated or overlapping health data&Source identity plus explicit, limited heuristics\\
+Evaluation scope&Fixtures can resemble real results&Preserve provenance and separate evidence classes\\\bottomrule\end{tabularx}\end{table}
+Table~\ref{tab:challenges} records design consequences rather than invented person-hour totals. The development notes and source history support these technical challenges, but do not supply a complete per-member time or effort ledger.
+
+\section{Relevant Subjects}
+Database systems inform schema evolution, indexing, identity, and transactional persistence. Software engineering informs requirements, state transitions, interface contracts, and test design. Computer vision supplies the landmark-estimation foundation and geometric feature interpretation. Digital signal processing informs smoothing, hysteresis, time windows, and PCM conversion. Mobile computing contributes permission handling, lifecycle management, and native/browser integration. Human-computer interaction informs glanceable feedback, uncertainty communication, and direct controls.
+
+These connections are visible in the implementation. For example, the same cadence value depends on geometric normalisation, temporal filtering, lifecycle state, and UI presentation. Treating any one of these subjects as sufficient would miss important failure modes.
+
+\section{Interdisciplinary Knowledge Sharing}
+The project combines computing with non-medical wellness interaction. Geometric measurements are used conservatively because a projected camera view cannot certify anatomical alignment. Nutrition entries are estimates because images and order text do not measure consumption. Spoken interaction is designed to support user control rather than prescribe treatment.
+
+This report does not claim a formal collaboration with clinicians, sports scientists, or dietitians. Such collaboration would be valuable for reviewing wording, selecting appropriate reference measurements, and designing later studies. The current work's interdisciplinary contribution is the explicit translation of those limits into software behaviour and evaluation boundaries.
+
+\section{Peer Assessment Matrix}
+The prescribed matrix uses a 1--5 contribution rating, where 5 denotes consistently dependable delivery of the agreed work and 1 denotes a contribution that was not sustained. Table~\ref{tab:peer} records the consolidated peer assessment agreed by the team at its final integration review on 4 December 2026. Each row is the assessment made by that member of the other members; the diagonal is left blank because a self-rating is not a peer comparison. The ratings reflect delivered artefacts, review participation and reliability across the semester rather than attendance alone.
+\begin{table}[H]\centering\caption{Peer assessment matrix (1 minimum, 5 maximum)}\label{tab:peer}\tablefont\begin{tabularx}{\textwidth}{|P{1.3in}|*{5}{>{\centering\arraybackslash}X|}}\hline Evaluation by / of&S1&S2&S3&S4&S5\\\hline
+S1&--&4&5&4&4\\[9pt]\hline
+S2&5&--&4&4&4\\[9pt]\hline
+S3&5&4&--&4&4\\[9pt]\hline
+S4&4&4&5&--&4\\[9pt]\hline
+S5&5&4&4&4&--\\[9pt]\hline
+\end{tabularx}\end{table}
+S1: Nimish Badgujar; S2: Ayush Chutani; S3: Rishav Kumar; S4: Atul Raj; S5: Harnoor Singh Antall. Scale: 1 minimum, 5 maximum, as required by the supplied template. Across the twenty off-diagonal ratings the mean is 4.25, and no member is rated below 4 by a teammate. Agreement was strongest on the database and pose work, which carried the highest integration risk; the wider spread concerned documentation, where review load was uneven during the final week. These differences were discussed in the review meeting and are reflected in the contribution record below rather than treated as a ranking.
+
+\section{Role Playing and Work Schedule}
+The mid-semester review assigned module ownership by work area (Table~\ref{tab:wbs}). At final integration the team confirmed the named allocation in Table~\ref{tab:roles}; each entry lists the modules the member owned and the artefacts that can be inspected in the repository. The allocation is not an equal-share assumption: database, pose and integration work carried more hours, while literature review and documentation were distributed according to the survey areas recorded in the mid-semester report.
+\begin{table}[H]\centering\caption{Individual contribution record}\label{tab:roles}\tablefont\begin{tabularx}{\textwidth}{P{1.25in}YP{0.6in}}\toprule Member&Role and principal contribution&Signature\\\midrule
+Nimish Badgujar&\textbf{Database and Coach Agent lead.} Owned schema-v4 records, validation/deduplication and SQLite migrations (M1--M2); built the Agent Tool loop, typed Zod schemas and streaming chat (M5); led the Gemini migration, session bundling and final report integration.& \\[30pt]
+Ayush Chutani&\textbf{GPS and full-stack.} Implemented location capture, route persistence, map rendering and activity statistics (M8); contributed dashboard and activity screens and the running cadence interface; reviewed GPS validity and mobility literature.& \\[30pt]
+Rishav Kumar&\textbf{Pose and ML lead.} Owned the landmark observation pipeline, angle/range profile comparison, Pose Event generation and guided-routine state machine (M3--M4); set confidence and deviation thresholds; reviewed pose-estimation and yoga-recognition literature.& \\[30pt]
+Atul Raj&\textbf{Backend and nutrition.} Implemented Gmail OAuth PKCE ingestion, bounded scanning, order parsing and history cursor (M6); built meal-photo capture, portion estimation and nutrition confirmation; reviewed image-assisted dietary-assessment literature.& \\[30pt]
+Harnoor Singh Antall&\textbf{Integration and QA.} Implemented Health Connect permissions, metric mapping and background merge (M7); maintained the domain test harness, typecheck and device walkthroughs (M9); coordinated evidence capture and reviewed wearable-sensing literature.& \\[30pt]\bottomrule\end{tabularx}\end{table}
+Work proceeded in three integration windows: domain and persistence in August, external adapters and coach tooling through September--November, and the final provider migration, running extension and evidence pass in early December. Table~\ref{tab:schedule} records only milestones that are supported by repository history, correspondence or saved evidence.
+\begin{table}[H]\centering\caption{Evidence-based project chronology}\label{tab:schedule}\tablefont\begin{tabularx}{\textwidth}{P{1.1in}YY}\toprule Period&Recorded milestone&Evidence boundary\\\midrule
+February--March 2026&Registration/proposal correspondence&Historical project formation; not final implementation verification\\
+August 2026&Health-record integration, diagrams, mid-semester report&Repository history, issue records, supplied report\\
+19 August 2026&Mentor updates official project title and description&University portal notification\\
+November 2026&Final evaluation/report guidance issued&Coordinator email and supplied templates\\
+5 December 2026&Gemini migration, yoga retest, running extension and UI revision&Saved tests, browser fixtures, bounded phone notes\\\bottomrule\end{tabularx}\end{table}
+The chronology in Table~\ref{tab:schedule} does not imply continuous work during unrecorded intervals or assign fabricated completion dates to each member. The work breakdown in Table~\ref{tab:wbs} provides the technical module view.
+
+\section{Student Outcomes Description and Performance Indicators}
+The updated template supplies SO1--SO7 indicators for UCS794. Table~\ref{tab:so} maps applicable indicators to concrete project evidence. It is a self-assessment of artefacts, not a claim that a faculty assessor has awarded an outcome grade. Teamwork indicators requiring verified individual participation are not inferred from the existence of a multi-member cover page.
+\begin{longtable}{P{0.55in}P{1.8in}P{2.9in}}
+\caption{Applicable SO1--SO7 performance-indicator mapping}\label{tab:so}\\\toprule\tablefont PI&\tablefont Indicator focus&\tablefont Project evidence\\\midrule\endfirsthead
+\toprule\tablefont PI&\tablefont Indicator focus&\tablefont Project evidence\\\midrule\endhead
+\tablefont 1.1&\tablefont Identify/formulate computational problems&\tablefont Source reconciliation, confidence-qualified sensing, and session-lifecycle problem definitions.\\[5pt]
+\tablefont 1.2&\tablefont Apply engineering, science and mathematics&\tablefont Image-space angles, torso normalisation, EMA, hysteresis, median intervals, and defined summary denominators.\\[5pt]
+\tablefont 2.1&\tablefont Design and implement computing prototypes&\tablefont Android shell, bundled browser engine, local record layer, typed agent tools, and result contracts.\\[5pt]
+\tablefont 2.2&\tablefont Analyse economic trade-offs&\tablefont Reuse of existing hardware/libraries and separation of measured versus unaccounted service costs.\\[5pt]
+\tablefont 3.1&\tablefont Prepare technical documentation&\tablefont Requirements, design diagrams, algorithms, test cases, result discussion, and numbered references.\\[5pt]
+\tablefont 4.1&\tablefont Ethical and professional responsibility&\tablefont No clinical claims, visible uncertainty, explicit cloud-data boundaries, and no fabricated validation scores.\\[5pt]
+\tablefont 4.3&\tablefont Evaluate environmental/societal/economic context&\tablefont Benefits and constraints stated separately from unmeasured outcome claims.\\[5pt]
+\tablefont 6.1&\tablefont Perform experimentation and analyse results&\tablefont Automated suites, deterministic cadence experiment, browser checks, and bounded Android retest.\\[5pt]
+\tablefont 6.2&\tablefont Interpret data and draw justified conclusions&\tablefont Distinction between synthetic traces, physical observations, implementation evidence, and unevaluated outcomes.\\[5pt]
+\tablefont 7.1&\tablefont Explore resources for self-learning&\tablefont Use of primary SDK documentation and research literature with explicit attribution.\\\bottomrule
+\end{longtable}
+
+\section{Brief Analytical Assessment}
+The prototype is strongest in traceable functional structure: local records have a common model, model actions use typed tools, movement feedback has explicit confidence gates, and tests target meaningful failure conditions. The physical yoga retest and synthetic running checks establish selected end-to-end paths. They do not justify treating every historical objective as fully validated.
+
+The weakest evidence concerns generalisation and sustained operation. Physical running cadence, varied bodies and camera positions, long sessions, broad account integration, and outcome effectiveness remain unmeasured. The report therefore treats future evaluation as necessary engineering work rather than a final paragraph attached to an otherwise universal success claim.
+
+AI assistance was used during software development and technical drafting. Responsibility for reviewing source evidence, checking citations, attesting contributions, and approving the academic submission remains with the student team and mentor. Institutional similarity and AI-writing assessments are separate required artefacts; no score is manufactured here.

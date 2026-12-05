@@ -1,6 +1,6 @@
-import { useFocusEffect } from 'expo-router'
+import { useFocusEffect, useRouter } from 'expo-router'
 import { useCallback, useMemo, useState } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { getDb } from '../../src/db/database'
 import { listPendingNutrition } from '../../src/db/records'
 import type { NutritionEntry } from '../../src/domain/health'
@@ -23,6 +23,7 @@ function dayGroupLabel(dayStart: number, now: number): string {
 
 export default function FoodScreen() {
   const { data, reload } = useDashboard()
+  const router = useRouter()
   const [pendingCount, setPendingCount] = useState(0)
 
   useFocusEffect(useCallback(() => {
@@ -53,6 +54,16 @@ export default function FoodScreen() {
 
   return (
     <ScreenShell title="Food" subtitle={new Date(now).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} testID="food-screen">
+      <View style={styles.photoCallout}>
+        <View style={styles.photoCalloutText}>
+          <Text style={styles.photoEyebrow}>PHOTO TO FOOD</Text>
+          <Text style={styles.photoTitle}>Snap it. Para tracks it.</Text>
+          <Text style={styles.photoCopy}>Use your camera or choose a meal already in your gallery.</Text>
+        </View>
+        <Pressable accessibilityRole="button" testID="food-photo-log" onPress={() => router.push({ pathname: '/', params: { mealPhoto: String(Date.now()) } })} style={styles.photoButton}>
+          <Text style={styles.photoButtonText}>Add photo</Text>
+        </Pressable>
+      </View>
       <AnimatedCard index={0} style={styles.todayCard}>
         <Text style={styles.todayLabel}>CONSUMED TODAY</Text>
         <View style={styles.todayValueRow}>
@@ -90,7 +101,14 @@ export default function FoodScreen() {
 }
 
 const styles = StyleSheet.create({
-  todayCard: { marginTop: 18 },
+  photoCallout: { marginTop: 18, padding: 18, borderRadius: 18, backgroundColor: '#20170d', borderWidth: 1, borderColor: '#4a3217', flexDirection: 'row', alignItems: 'center', gap: 14 },
+  photoCalloutText: { flex: 1 },
+  photoEyebrow: { color: colors.orange, fontSize: 9, fontWeight: '900', letterSpacing: 1.5 },
+  photoTitle: { color: colors.text, fontSize: 18, fontWeight: '800', letterSpacing: -0.3, marginTop: 6 },
+  photoCopy: { color: colors.textDim, fontSize: 12, lineHeight: 17, marginTop: 4 },
+  photoButton: { backgroundColor: colors.orange, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10 },
+  photoButtonText: { color: '#171009', fontSize: 12, fontWeight: '900' },
+  todayCard: { marginTop: 12 },
   todayLabel: { color: colors.green, fontSize: 10, fontWeight: '800', letterSpacing: 1.6 },
   todayValueRow: { flexDirection: 'row', alignItems: 'baseline', marginTop: 8 },
   todayValue: { color: colors.text, fontSize: 40, fontWeight: '700', letterSpacing: -0.5 },

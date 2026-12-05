@@ -1,12 +1,13 @@
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { getDb } from '../../src/db/database'
 import { deleteNutritionEntry, getNutritionEntry, updateNutritionEntry } from '../../src/db/records'
 import type { NutritionEntry } from '../../src/domain/health'
 import { BrandChip } from '../../src/dashboard/components'
 import { Icon } from '../../src/dashboard/icons'
+import { mealPhotoUri } from '../../src/dashboard/sections'
 import { colors, radii } from '../../src/dashboard/theme'
 
 function parseAmount(raw: string): number {
@@ -54,6 +55,7 @@ export default function MealEditScreen() {
   }
 
   const dateStr = new Date(entry.occurredAt).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
+  const photoUri = mealPhotoUri(entry)
 
   const saveMeal = async (onComplete: () => void) => {
     if (saving) return
@@ -101,6 +103,13 @@ export default function MealEditScreen() {
             <Text style={styles.identitySource}>{entry.source.startsWith('gmail') ? 'Imported from Gmail' : entry.source === 'seed' ? 'Demo entry' : entry.source === 'manual' ? 'Edited by you' : `Source: ${entry.source}`}</Text>
           </View>
         </View>
+
+        {photoUri ? (
+          <>
+            <Text style={styles.fieldLabel}>PHOTO</Text>
+            <Image source={{ uri: photoUri }} style={styles.mealPhoto} resizeMode="cover" />
+          </>
+        ) : null}
 
         {entry.items.length > 0 ? (
           <>
@@ -185,6 +194,7 @@ const styles = StyleSheet.create({
   identityText: { marginLeft: 12 },
   identityDate: { color: colors.text, fontSize: 15, fontWeight: '600' },
   identitySource: { marginTop: 2, color: colors.textDim, fontSize: 12 },
+  mealPhoto: { width: '100%', aspectRatio: 16 / 10, borderRadius: radii.button, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
   fieldLabel: { marginTop: 18, marginBottom: 8, color: colors.textDim, fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
   itemsCard: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: radii.button, paddingHorizontal: 14 },
   itemRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },

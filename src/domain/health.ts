@@ -1,7 +1,7 @@
 export const DAY_MS = 86_400_000
 
 export type ActivityType = 'walk' | 'run' | 'hike' | 'yoga' | 'sleep' | 'exercise'
-export type HealthSource = 'seed' | 'manual' | 'health_connect' | 'gmail' | 'photo' | 'gps' | 'yoga-webview'
+export type HealthSource = 'seed' | 'manual' | 'health_connect' | 'gmail' | 'photo' | 'gps' | 'yoga-webview' | 'camera'
 export type ActivitySource = HealthSource
 /** `x`/`y` support normalized demo traces; GPS imports also retain true coordinates. */
 export type RoutePoint = { x: number; y: number; lat?: number; lng?: number }
@@ -42,7 +42,7 @@ export type NutritionEntry = {
   occurredAt: number
   name: string
   restaurant: string | null
-  platform: 'swiggy' | 'zomato' | null
+  platform: 'swiggy' | 'zomato' | 'dominos' | null
   calories: number
   proteinG: number
   carbsG: number
@@ -171,11 +171,11 @@ const WALK_NOTES = [
 ]
 
 const RESTAURANTS: { name: string; platform: 'swiggy' | 'zomato'; dishes: { name: string; kcal: number; protein: number; carbs: number; fat: number }[] }[] = [
-  { name: 'Trattoria Pizza Co.', platform: 'swiggy', dishes: [{ name: 'Farmhouse pizza (2 slices)', kcal: 480, protein: 18, carbs: 56, fat: 20 }, { name: 'Garlic breadsticks', kcal: 290, protein: 7, carbs: 38, fat: 12 }] },
-  { name: 'Biryani Blues', platform: 'zomato', dishes: [{ name: 'Chicken biryani', kcal: 650, protein: 28, carbs: 82, fat: 22 }, { name: 'Veg biryani', kcal: 520, protein: 12, carbs: 88, fat: 15 }] },
-  { name: 'South Cafe', platform: 'swiggy', dishes: [{ name: 'Masala dosa', kcal: 390, protein: 9, carbs: 58, fat: 13 }, { name: 'Filter coffee', kcal: 80, protein: 2, carbs: 10, fat: 3 }] },
-  { name: 'Green Bowl Salads', platform: 'zomato', dishes: [{ name: 'Paneer power bowl', kcal: 430, protein: 24, carbs: 35, fat: 20 }, { name: 'Quinoa crunch salad', kcal: 360, protein: 12, carbs: 42, fat: 15 }] },
-  { name: 'Burger Barn', platform: 'swiggy', dishes: [{ name: 'Double smash burger', kcal: 720, protein: 32, carbs: 48, fat: 42 }, { name: 'Peri peri fries', kcal: 380, protein: 5, carbs: 52, fat: 17 }] },
+  { name: 'Meghana Foods', platform: 'swiggy', dishes: [{ name: 'Boneless chicken biryani', kcal: 680, protein: 34, carbs: 82, fat: 24 }, { name: 'Paneer biryani', kcal: 560, protein: 19, carbs: 78, fat: 18 }] },
+  { name: "Haldiram's", platform: 'zomato', dishes: [{ name: 'Rajma chawal', kcal: 510, protein: 18, carbs: 84, fat: 11 }, { name: 'Paneer tikka', kcal: 330, protein: 22, carbs: 14, fat: 20 }] },
+  { name: 'A2B - Adyar Ananda Bhavan', platform: 'swiggy', dishes: [{ name: 'Masala dosa', kcal: 390, protein: 9, carbs: 58, fat: 13 }, { name: 'Idli vada combo', kcal: 360, protein: 11, carbs: 54, fat: 12 }] },
+  { name: 'EatFit', platform: 'zomato', dishes: [{ name: 'Paneer tikka rice bowl', kcal: 470, protein: 25, carbs: 58, fat: 16 }, { name: 'Dal khichdi', kcal: 410, protein: 17, carbs: 68, fat: 9 }] },
+  { name: 'Faasos', platform: 'swiggy', dishes: [{ name: 'Chicken tikka wrap', kcal: 520, protein: 29, carbs: 54, fat: 21 }, { name: 'Paneer bhuna wrap', kcal: 480, protein: 20, carbs: 57, fat: 18 }] },
 ]
 
 function at(dayStart: number, hour: number, rand: () => number): number {
@@ -279,7 +279,7 @@ export function generateSeedData(now: number, seed = 42): SeedData {
     },
     {
       id: uid('i'), createdAt, category: 'nutrition', title: 'Delivery pattern detected',
-      body: 'Most orders arrive around lunch or after 8pm, averaging ~480 kcal each. Dinners from Burger Barn were your heaviest entries this week.',
+      body: 'Most orders arrive around lunch or after 8pm, averaging ~520 kcal each. Biryani dinners were your heaviest entries this week.',
     },
     {
       id: uid('i'), createdAt, category: 'activity', title: 'Walking streak forming',

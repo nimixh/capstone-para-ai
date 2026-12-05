@@ -1,0 +1,24 @@
+
+> yoga-coach-native-prototype@0.1.0 build:session
+> npm run web:build && node scripts/build-session-html.mjs
+
+
+> yoga-coach-native-prototype@0.1.0 web:build
+> npm --prefix web run build
+
+
+> capstone-session-web@0.0.0 build
+> tsc --noEmit && vite build
+
+vite v8.2.1 building client environment for production...
+[2Ktransforming...✓ 33 modules transformed.
+rendering chunks...
+[plugin vite:singlefile] 
+
+[plugin vite:singlefile] Inlining: index-Doquj5-X.js
+[plugin vite:singlefile] Inlining: style-Ctt_DPfn.css
+computing gzip size...
+../assets/session/index.html  899.87 kB │ gzip: 221.19 kB
+
+✓ built in 490ms
+wrote /run/media/nimish/OS/Users/nimis/vscode/capstone/assets/session/sessionHtml.ts (899776 bytes of HTML)
